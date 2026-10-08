@@ -53,7 +53,8 @@
 | 21 | Ch.5: Database Internals | [day21-database-internals-storage.md](notes/day21-database-internals-storage.md) | ✅ Done |
 | 22 | Ch.5: Database Internals | [day22-indexing-query-planner.md](notes/day22-indexing-query-planner.md) | ✅ Done |
 | 23 | Ch.5: Database Internals | [day23-transactions-isolation-locking.md](notes/day23-transactions-isolation-locking.md) | ✅ Done |
-| 24–28 | Ch.5: Database Internals | — | ⬜ |
+| 24 | Ch.5: Database Internals | [day24-database-internals-revision.md](notes/day24-database-internals-revision.md) | 🔄 Revision done (6/12); new content next |
+| 25–28 | Ch.5: Database Internals | — | ⬜ |
 | 29–33 | Ch.6: Caching | — | ⬜ |
 | 34–40 | Ch.7: Data Pipelines & Streaming | — | ⬜ |
 

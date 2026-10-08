@@ -126,8 +126,15 @@ DELETE user-123 → append TOMBSTONE
 Reads see the tombstone, treat row as absent
 Space reclaimed only at compaction
 ```
-So deleting a million rows makes Cassandra temporarily **slower and larger**. This is why
-Cassandra prefers TTL expiry over explicit deletes — and why the Day 8 audit log used TTL.
+So deleting a million rows makes Cassandra temporarily **slower and larger**.
+
+> **Corrected on Day 24.** This note originally said Cassandra "prefers TTL over deletes". That is
+> too simple: expired TTL data also behaves like a tombstone, so it can cause the same read
+> problem. The accurate pattern for time-series data (like the Day 8 audit log) is TTL combined
+> with **TimeWindowCompactionStrategy (TWCS)**: data is grouped into SSTables by time window, and
+> when everything in a window has expired the **whole file is dropped at once**, with no per-row
+> tombstones to scan. Tombstones are also kept for `gc_grace_seconds` (default 10 days) so a
+> replica that was down during the delete cannot resurrect the row.
 
 ### The polyglot decision, now with the underlying reason
 ```

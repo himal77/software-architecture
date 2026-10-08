@@ -40,7 +40,12 @@ Immutable files can't be edited, so a DELETE is itself a write: append a tombsto
 Reads see the tombstone and treat the row as absent; space is reclaimed only at compaction.
 
 Consequence: **deleting a million rows makes Cassandra temporarily slower and larger.**
-Prefer TTL-based expiry over explicit deletes.
+- Reads must scan past tombstones (warn at 1,000 per read, abort at 100,000 by default)
+- Tombstones are kept for `gc_grace_seconds` (default 10 days) so a replica that was down during
+  the delete cannot resurrect the row ("zombie" data)
+- For time-series data, use TTL **with TimeWindowCompactionStrategy**: a fully expired time window
+  is dropped as a whole file with no per-row tombstones. Plain TTL alone still produces
+  tombstone-like cells, so "prefer TTL over delete" is only half the answer.
 
 ## Choosing
 

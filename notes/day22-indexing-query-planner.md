@@ -190,7 +190,10 @@ Expected queries:
 ③ current balance for one account
 ```
 ```sql
--- ① equality on account, range on time, DESC matches the ORDER BY → no sort step
+-- ① equality on account, then time: one account's rows are contiguous and already time-ordered
+-- (Corrected on Day 24: DESC is NOT what removes the sort. Postgres can scan a B-tree backwards,
+--  so an ascending index serves ORDER BY created_at DESC too. DESC only matters for MIXED
+--  directions such as ORDER BY created_at DESC, id ASC. The column ORDER is what does the work.)
 CREATE INDEX idx_ledger_account_created ON ledger_entries (account_id, created_at DESC);
 
 -- ② verify a transaction balances
