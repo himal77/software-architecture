@@ -1,0 +1,115 @@
+{
+  "title": "Chapter 3 Quiz — Networking & Resilience",
+  "questions": [
+    {
+      "q": "The wallet service has been down for ten minutes. Which mechanism stops callers from spending a timeout on every request and gives it room to recover?",
+      "options": [
+        "Retry with exponential backoff",
+        "Circuit breaker",
+        "A larger connection pool",
+        "Token bucket rate limiter on the callers"
+      ],
+      "answer": [1],
+      "explain": "A circuit breaker handles persistent failure: after N failures it opens and fails fast, then probes after a wait. Retry is for transient blips lasting milliseconds, and more retries against a dead service only add load."
+    },
+    {
+      "q": "Which failures should a retry policy retry? Select all that apply.",
+      "options": [
+        "A connection reset by the wallet service",
+        "A per-attempt timeout",
+        "An 'insufficient funds' business rejection",
+        "A CircuitOpenException from the breaker"
+      ],
+      "answer": [0, 1],
+      "explain": "Retry only transient, downstream-caused failures. A business rejection will give the same answer next time, and retrying an open circuit defeats the breaker. Even then the operation must be idempotent (idempotency key) for a retried POST to be safe."
+    },
+    {
+      "q": "What does FULL jitter (delay = random(0, min(cap, base * 2^n))) achieve that plain exponential backoff does not?",
+      "options": [
+        "It guarantees every client waits at least the base delay",
+        "It de-synchronizes clients that failed together, so their retries arrive as a spread-out stream instead of waves",
+        "It removes the need for a maximum number of attempts",
+        "It makes the retries cheaper for the server to process"
+      ],
+      "answer": [1],
+      "explain": "Without jitter, thousands of clients that failed at the same moment retry in lock-step at 100 ms, 200 ms, 400 ms. Spreading over the whole window breaks the correlation. It does not remove the need for an attempt cap or a retry budget, and the delay can legitimately be near zero."
+    },
+    {
+      "q": "A dependency fails completely and every caller retries up to 3 times (4 attempts). What helps prevent this retry storm? Select all that apply.",
+      "options": [
+        "A retry budget limiting retries to a small percentage of normal traffic",
+        "Jitter on the backoff delays",
+        "A circuit breaker that stops attempts while the dependency is down",
+        "Increasing max attempts so that more calls eventually succeed"
+      ],
+      "answer": [0, 1, 2],
+      "explain": "The budget caps total extra load, jitter avoids synchronized waves, and the breaker removes load entirely during an outage. More attempts multiplies load on a service that is already failing and makes the outage worse."
+    },
+    {
+      "q": "Which statements about rate-limiting algorithms are true? Select all that apply.",
+      "options": [
+        "A token bucket allows a burst up to its capacity while enforcing the long-run refill rate",
+        "A fixed-window counter can admit twice the limit across a window boundary",
+        "A sliding-window log is exact, but stores one timestamp per admitted request",
+        "A token bucket that has been idle for a day lets the client send a day's worth of tokens at once"
+      ],
+      "answer": [0, 1, 2],
+      "explain": "Tokens are capped at capacity, so idle time never banks unlimited burst. The fixed-window boundary problem is why sliding windows exist, and the log's memory cost is why gateways use the counter approximation."
+    },
+    {
+      "q": "A bulkhead protects the trade engine from a slow notification service. Why does it reject immediately when full instead of queueing the call? Select all that apply.",
+      "options": [
+        "A queue in front of a slow dependency turns slowness into unbounded memory use and ever-staler work",
+        "Rejecting lets the caller degrade quickly (skip the e-mail) while the critical path stays responsive",
+        "Queued calls cannot be executed once the semaphore is released",
+        "It isolates the damage to that dependency's own compartment"
+      ],
+      "answer": [0, 1, 3],
+      "explain": "Fast rejection bounds memory and latency and keeps the failure inside its compartment. Queued calls can run perfectly well once a permit frees; the problem is the cost of waiting, not feasibility."
+    },
+    {
+      "q": "Per the Tradewind resilience stack, which ordering is used, outermost to innermost?",
+      "options": [
+        "Retry, circuit breaker, rate limiter, bulkhead, timeout",
+        "Circuit breaker, bulkhead, timeout, retry, rate limiter",
+        "Bulkhead, rate limiter, circuit breaker, retry, timeout",
+        "Timeout, retry, circuit breaker, bulkhead, rate limiter"
+      ],
+      "answer": [2],
+      "explain": "Bulkhead first so retries and backoff sleeps never hold a permit across attempts, then rate limiting to shed excess early, then the breaker so an open circuit skips the retry loop, then retry, and a per-attempt timeout innermost. Other orders are used in practice (Resilience4j's default wraps retry outermost), so state your choice and why."
+    },
+    {
+      "q": "What is the difference between rate limiting and back-pressure?",
+      "options": [
+        "They are the same thing implemented at different layers",
+        "Rate limiting rejects excess requests from external clients; back-pressure is a consumer signalling an upstream producer to slow down",
+        "Back-pressure is only available in gRPC; rate limiting is only available in REST",
+        "Rate limiting protects consumers; back-pressure protects clients"
+      ],
+      "answer": [1],
+      "explain": "Rate limiting is an admission policy at the edge (HTTP 429 + Retry-After). Back-pressure propagates a slow consumer's limits to its internal producer (Kafka consumers stop polling, HTTP/2 flow control, bounded queues). Both exist to prevent overload; they work in different places."
+    },
+    {
+      "q": "Why propagate a deadline across service hops instead of giving each hop a fixed 5-second timeout? Select all that apply.",
+      "options": [
+        "Fixed timeouts at three layers can add up to 15 s, long after the user gave up",
+        "Each downstream hop can use only the time remaining, and refuse to start work that cannot finish",
+        "It removes the need for per-attempt timeouts",
+        "Abandoned requests stop consuming capacity in the layers behind"
+      ],
+      "answer": [0, 1, 3],
+      "explain": "A deadline is an absolute budget for the whole request; each hop derives its timeout as min(own cap, remaining time). Per-attempt timeouts are still needed, but they are capped by the deadline."
+    },
+    {
+      "q": "Which statements about HTTP versions and load balancers are correct? Select all that apply.",
+      "options": [
+        "HTTP/2 multiplexes many requests over one TCP connection, removing HTTP-level head-of-line blocking",
+        "With HTTP/2 a single lost TCP packet can still stall every stream on that connection",
+        "HTTP/3 runs over QUIC on UDP so a lost packet only stalls its own stream",
+        "An L4 load balancer can route by URL path and read HTTP headers"
+      ],
+      "answer": [0, 1, 2],
+      "explain": "HTTP/2 fixes HTTP-level head-of-line blocking but still sits on TCP, which delivers bytes in order; HTTP/3 moves to QUIC to fix that too. An L4 balancer sees only IPs and ports, so path or header routing requires L7."
+    }
+  ]
+}

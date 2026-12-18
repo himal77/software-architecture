@@ -1,0 +1,142 @@
+{
+  "title": "Chapter 9 Quiz — Partitioning and Sharding",
+  "questions": [
+    {
+      "q": "A cluster using shard = hash(key) % N goes from 10 to 11 shards. Roughly what fraction of keys changes shard?",
+      "options": [
+        "About 9%",
+        "About 50%",
+        "About 91%",
+        "None, since the hash is stable"
+      ],
+      "answer": [
+        2
+      ],
+      "explain": "A key stays only when h mod 10 equals h mod 11. Of the 110 residues modulo 110, only 10 satisfy that, so about 9% stay and about 91% move. A consistent ring would move roughly 1/11, about 9%."
+    },
+    {
+      "q": "Which properties does consistent hashing give when a node is added? Select all that apply.",
+      "options": [
+        "Only about 1/(N+1) of keys need to move",
+        "Every moved key moves to the new node",
+        "No data ever has to move",
+        "Existing nodes exchange keys among themselves to rebalance"
+      ],
+      "answer": [
+        0,
+        1
+      ],
+      "explain": "The new node claims arcs just before its own points, so roughly its fair share of keys moves, all of them to it. Data still moves; it is minimised. Old nodes do not shuffle keys between each other, which is what makes the operation cheap."
+    },
+    {
+      "q": "Why do consistent-hash rings use virtual nodes? Select all that apply.",
+      "options": [
+        "A single point per node produces uneven arcs and therefore uneven load",
+        "More points per node make the load spread tighter, roughly with 1/sqrt(points)",
+        "A failed node's keys spread over many survivors instead of one neighbour",
+        "They make lookups O(1) instead of O(log n)"
+      ],
+      "answer": [
+        0,
+        1,
+        2
+      ],
+      "explain": "Randomly placed single points give arcs of very different lengths. Many vnodes average that out and also distribute a failure's load widely, reducing cascade risk. Vnodes make the ring larger, not faster: lookup stays O(log n) in a sorted map."
+    },
+    {
+      "q": "You want 3 replicas of each key using a ring with virtual nodes. What must the replica selection ensure?",
+      "options": [
+        "Three distinct physical nodes, skipping virtual nodes of machines already chosen",
+        "The next three virtual nodes clockwise, whichever machine they belong to",
+        "Three randomly chosen nodes, re-drawn on each read",
+        "Replicas must be the three nodes with the lowest hash"
+      ],
+      "answer": [
+        0
+      ],
+      "explain": "If two 'replicas' are vnodes of the same machine, one failure destroys both. Walk the ring clockwise and skip nodes already in the set until you have the required number of distinct physical nodes."
+    },
+    {
+      "q": "Orders are range-partitioned by an auto-increment id. What is the main operational risk?",
+      "options": [
+        "Range scans become impossible",
+        "The hash function becomes unstable",
+        "Shards cannot be split",
+        "All new writes hit the shard owning the highest range, creating a hot spot"
+      ],
+      "answer": [
+        3
+      ],
+      "explain": "Monotonic keys mean every insert lands in the last range. Ranges are good for scans (a time window touches few shards) and can be split to rebalance, but sequential writes concentrate. Hash partitioning (or hash plus range) avoids that, at the cost of cheap scans."
+    },
+    {
+      "q": "A single whale tenant needs its own shard while 100,000 others stay put. Which approach fits best, and what is its main cost?",
+      "options": [
+        "Directory partitioning: an explicit override entry for that tenant, but the directory becomes a critical and cached lookup",
+        "Increase the number of shards in hash-mod so the tenant happens to land alone",
+        "Range partitioning on the tenant name",
+        "Nothing can be done without resharding everyone"
+      ],
+      "answer": [
+        0
+      ],
+      "explain": "A directory (lookup table) lets you move one key without changing others; keep it small by storing only overrides, and make it highly available and cached because every request depends on it. Hash-mod changes everyone's placement."
+    },
+    {
+      "q": "One key receives about half of all writes (a platform fee wallet). Which statements are true of splitting it into k sub-keys with random suffixes? Select all that apply.",
+      "options": [
+        "Writes spread across up to k shards, relieving the hot shard",
+        "Reads must fan in over all k sub-keys and combine them",
+        "It gives you a single-row transaction on the logical key",
+        "It fits additive or mergeable data such as counters"
+      ],
+      "answer": [
+        0,
+        1,
+        3
+      ],
+      "explain": "Salting trades read cost for write throughput and is best for data that can be summed or merged. The logical key no longer lives in one row, so single-row atomicity is lost. Also, the spread is only as even as the placement of the k sub-keys: a few sub-keys over a few shards can still be lopsided."
+    },
+    {
+      "q": "A top-10-richest-accounts query runs on 8 shards where each account lives on exactly one shard. What is the correct and efficient plan?",
+      "options": [
+        "Fetch all rows from every shard and sort them centrally",
+        "Ask one random shard, since the data is balanced",
+        "Ask each shard for its own top 10 and merge the 80 rows, with a deterministic tie-break",
+        "Ask each shard for its top 1 and merge"
+      ],
+      "answer": [
+        2
+      ],
+      "explain": "The global top 10 can only come from the local top 10s, so each shard ships at most 10 rows. Top 1 per shard could miss accounts (several of the top 10 may share a shard). A total order (value, then key) keeps ties deterministic. If a key could exist on two shards (mid-migration), you also have to de-duplicate."
+    },
+    {
+      "q": "In an online resharding, which practices prevent data loss? Select all that apply.",
+      "options": [
+        "Start dual-writing to the old and new placement before taking the snapshot to copy",
+        "Make the backfill idempotent and copy-if-newer using versions, so a late retry cannot overwrite fresh data",
+        "Copy all data, then switch, with no dual-write, because the copy is fast",
+        "Verify old versus new before cutover and keep the old data for rollback"
+      ],
+      "answer": [
+        0,
+        1,
+        3
+      ],
+      "explain": "Dual-write first closes the window where a write is in neither the snapshot nor the new placement. Versioned, idempotent copying makes retries safe, and verification plus retained old data makes cutover reversible. A copy without dual-write loses every write that arrives after the copy. Deletes need tombstones as well."
+    },
+    {
+      "q": "A transfer moves money between two accounts that live on different shards. Which approach is the usual industry choice, and why?",
+      "options": [
+        "A saga: a local transaction on each shard with a compensating action if a later step fails, and idempotent steps",
+        "A distributed two-phase commit across all shards on every transfer",
+        "Ignore atomicity and accept occasional mismatches",
+        "Store both accounts on all shards"
+      ],
+      "answer": [
+        0
+      ],
+      "explain": "2PC holds locks across shards and blocks on coordinator failure, hurting availability and throughput. Sagas keep each step a local ACID transaction and use compensation and idempotency for failures. The best fix is still to choose the partition key so most operations stay on one shard."
+    }
+  ]
+}

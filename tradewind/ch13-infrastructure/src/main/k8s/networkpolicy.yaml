@@ -1,0 +1,28 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: orders-service
+spec:
+  podSelector:
+    matchLabels:
+      app: orders-service
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: api-gateway   # only the gateway may call us; everything else is denied by default
+      ports:
+        - port: 8080
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: orders-db
+      ports:
+        - port: 5432
+    - to:   # DNS
+        - namespaceSelector: {}
+      ports:
+        - port: 53
+          protocol: UDP

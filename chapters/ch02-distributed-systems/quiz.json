@@ -1,0 +1,115 @@
+{
+  "title": "Chapter 2 Quiz — Distributed Systems Theory",
+  "questions": [
+    {
+      "q": "A network partition separates the Frankfurt and Singapore nodes of a payments ledger. Business rules say a stale balance must never be shown. What does the system do for a withdrawal request in Singapore?",
+      "options": [
+        "Approve it using the last known balance (AP)",
+        "Reject or block it until the partition heals (CP)",
+        "Approve it, then reconcile later using last-write-wins",
+        "Choose CA, because a partition cannot happen inside one company's network"
+      ],
+      "answer": [1],
+      "explain": "Partitions are not optional, so the real choice is CP versus AP. When being wrong is expensive (money), you choose consistency and accept unavailability. CA only exists on a single node, and last-write-wins on a balance can silently destroy a withdrawal."
+    },
+    {
+      "q": "Which of these settings or properties push a Kafka producer towards the CP side of the trade-off? Select all that apply.",
+      "options": [
+        "acks=all",
+        "min.insync.replicas=2 with replication factor 3",
+        "acks=0",
+        "Allowing writes to an out-of-sync replica when the leader fails (unclean leader election)"
+      ],
+      "answer": [0, 1],
+      "explain": "acks=all with min.insync.replicas=2 refuses writes when too few replicas are in sync, sacrificing availability and throughput for durability and consistency. acks=0 and unclean leader election do the opposite: they keep the system answering at the risk of losing acknowledged data."
+    },
+    {
+      "q": "Why must you not use wall-clock timestamps to decide which of two events on different servers happened first? Select all that apply.",
+      "options": [
+        "Clock skew: two servers disagree about the current time",
+        "Clock drift: a clock runs fast or slow and diverges over time",
+        "NTP corrections can move a clock backwards",
+        "System.currentTimeMillis() is not available in Java 21"
+      ],
+      "answer": [0, 1, 2],
+      "explain": "Skew, drift and backwards NTP steps all make wall-clock order unreliable, even with NTP running (typically ~100 ms error). Use logical clocks for ordering, System.nanoTime() for measuring durations, and wall clocks only for display."
+    },
+    {
+      "q": "Two replicas hold vector clocks [A:1, B:1, C:0] and [A:0, B:2, C:0]. What is the relationship between the two versions?",
+      "options": [
+        "The first happened before the second",
+        "The second happened before the first",
+        "They are concurrent: neither has seen the other, so this is a conflict",
+        "They are equal, because both sums are 2"
+      ],
+      "answer": [2],
+      "explain": "The first is ahead on A (1 > 0) and behind on B (1 < 2). When neither vector dominates the other, the events are concurrent. A Lamport clock could not tell you this, and last-write-wins would silently drop one of the writes."
+    },
+    {
+      "q": "A store has N=5 replicas. Which read/write configuration guarantees that a read sees the latest acknowledged write?",
+      "options": [
+        "W=2, R=2",
+        "W=1, R=5 is the only valid one",
+        "W=3, R=3",
+        "W=5, R=1 is invalid because R must be at least W"
+      ],
+      "answer": [2],
+      "explain": "The read set and write set must overlap: R + W > N. 3 + 3 = 6 > 5 works. 2 + 2 = 4 does not. W=1, R=5 and W=5, R=1 also satisfy the rule, so they are not 'the only' or 'invalid' options; they just shift the cost to reads or writes."
+    },
+    {
+      "q": "Why do Raft/etcd clusters use an odd number of nodes (3, 5, 7)? Select all that apply.",
+      "options": [
+        "A 4-node cluster tolerates no more crashes than a 3-node cluster",
+        "An even-sized cluster can split exactly in half during a partition, leaving neither side with a majority",
+        "Odd numbers make the leader election faster because there are no ties in the timeouts",
+        "A 5-node cluster keeps working with 2 nodes down"
+      ],
+      "answer": [0, 1, 3],
+      "explain": "A majority of 4 is 3, so 4 nodes survive only 1 failure, same as 3, but cost more. An even split during a partition leaves no majority and the cluster halts. 5 nodes need 3 alive, so 2 may be down. Election speed is governed by randomized timeouts, not by parity."
+    },
+    {
+      "q": "A client retries POST /orders with the same Idempotency-Key. Which server behaviours are correct? Select all that apply.",
+      "options": [
+        "Same key and same payload: return the stored result without executing again",
+        "Same key but a different payload: reject the request (client error)",
+        "A retry that arrives while the first attempt is still running should wait for it rather than run a second time",
+        "If the first attempt failed with a database error, cache that failure and replay it on every retry for 24 hours"
+      ],
+      "answer": [0, 1, 2],
+      "explain": "Replay for identical requests, rejection for a reused key with a different body, and waiting for an in-flight attempt are the three core rules. Caching a transient failure would freeze an error that a retry would have fixed, so a failed attempt must release the key."
+    },
+    {
+      "q": "A trade saga runs reserve-funds, place-order, settle, notify in that order. Step 3 (settle) fails. Which compensations run? Select all that apply.",
+      "options": [
+        "Undo place-order",
+        "Undo reserve-funds",
+        "Undo settle",
+        "Undo notify"
+      ],
+      "answer": [0, 1],
+      "explain": "Only steps that completed are compensated, newest first: place-order, then reserve-funds. The failed step did not complete (it must be atomic by itself) and notify never ran. Compensating something that never happened can create a real error, for example crediting money that was never debited."
+    },
+    {
+      "q": "In the transactional outbox relay, why is the order 'publish the event, then mark the row as published' preferred over 'mark, then publish'?",
+      "options": [
+        "A crash between the two steps then causes a duplicate delivery, which an idempotent consumer can absorb, rather than a lost event",
+        "It makes the relay exactly-once",
+        "Marking first would lock the outbox table for the duration of the publish",
+        "Kafka requires the row to be marked only after it has been consumed"
+      ],
+      "answer": [0],
+      "explain": "Publish-then-mark gives at-least-once: a crash in the gap re-publishes on restart. Mark-then-publish gives at-most-once: a crash in the gap loses the event forever. Exactly-once is not achieved by the relay; it comes from consumers deduplicating on the event id."
+    },
+    {
+      "q": "Why did sagas win over two-phase commit for cross-service trades? Select all that apply.",
+      "options": [
+        "2PC holds locks across services while waiting for the coordinator, and the coordinator is a single point of failure",
+        "Many external systems (for example a payment provider) simply do not support a prepare/commit protocol",
+        "A saga gives the same isolation as a single ACID transaction, so intermediate states are never visible",
+        "Each saga step is a short local transaction, so no locks are held across services"
+      ],
+      "answer": [0, 1, 3],
+      "explain": "Sagas trade isolation for availability: intermediate states ARE visible, which is why you need compensations, a pending status and idempotent steps. They avoid cross-service locks and work with any API, whereas 2PC blocks, needs a coordinator and is unsupported by many providers."
+    }
+  ]
+}

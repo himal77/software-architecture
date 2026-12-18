@@ -1,0 +1,110 @@
+{
+  "title": "Chapter 12 Quiz — Observability",
+  "questions": [
+    {
+      "q": "Which statement best distinguishes metrics, logs and traces?",
+      "options": [
+        "Metrics are cheap aggregates that show THAT something is wrong; logs record discrete events with detail; traces show WHERE time went across services for one request",
+        "Logs are always better than metrics because they contain more information",
+        "Traces replace the need for metrics and logs once enabled",
+        "Metrics record every individual request so they can be searched by user"
+      ],
+      "answer": [0],
+      "explain": "The pillars are complementary. Metrics are pre-aggregated and cheap, ideal for dashboards and alerts. Logs keep per-event detail. Traces connect the work done by many services for one request. Storing every request in a metric is exactly the cardinality mistake."
+    },
+    {
+      "q": "Which of these are good Prometheus label candidates? Select all that apply.",
+      "options": [
+        "HTTP method (GET, POST, ...)",
+        "user_id",
+        "Route template such as /orders/{id}",
+        "Raw request path such as /orders/8f3a-..."
+      ],
+      "answer": [0, 2],
+      "explain": "Labels must have a small, bounded set of values because each combination is a separate time series. Method and route TEMPLATE are bounded. user_id and raw paths containing ids grow without limit and can overwhelm the metrics backend; put them in logs or traces."
+    },
+    {
+      "q": "A service has p50 = 40 ms, mean = 90 ms, p99 = 2.4 s. What does this most likely indicate?",
+      "options": [
+        "A long tail: most requests are fast but a small fraction are very slow and pull the mean up",
+        "The service is uniformly slow",
+        "The p99 must be a measurement error because it is larger than the mean",
+        "The histogram buckets are too narrow"
+      ],
+      "answer": [0],
+      "explain": "A mean far above the median together with a huge p99 is the signature of a heavy tail (lock contention, GC pauses, a slow dependency on a few requests). Percentiles above the mean are normal for skewed latency distributions."
+    },
+    {
+      "q": "Why does Tradewind export histogram BUCKETS instead of pre-computed per-instance percentiles? Select all that apply.",
+      "options": [
+        "Bucket counts from many instances can be summed, then a percentile computed over the fleet",
+        "Averaging or combining per-instance p99 values does not give the fleet p99",
+        "Buckets give exact percentiles with no estimation error",
+        "Memory use is constant regardless of the number of observations"
+      ],
+      "answer": [0, 1, 3],
+      "explain": "Buckets are aggregatable and constant-size. Percentiles are not aggregatable (the p99 of p99s is not the p99). The price is that percentiles are estimates whose error is bounded by bucket width, so option 3 is false."
+    },
+    {
+      "q": "A client sends a malformed traceparent header. What should the service do?",
+      "options": [
+        "Reject the request with 400",
+        "Ignore the header, start a new trace, and process the request normally",
+        "Crash the worker thread so the problem is noticed",
+        "Copy the bad header downstream unchanged"
+      ],
+      "answer": [1],
+      "explain": "Observability must never reduce availability. The W3C spec says an invalid traceparent is discarded and a new trace started. Forwarding garbage would corrupt downstream traces."
+    },
+    {
+      "q": "Service A calls B. Which are correct about the traceparent B sends on to C? Select all that apply.",
+      "options": [
+        "The trace id is the same as in the header received from A",
+        "The span id is a new id created for B's work",
+        "The span id received from A is reused unchanged",
+        "The sampled flag is normally inherited so the trace is recorded end to end"
+      ],
+      "answer": [0, 1, 3],
+      "explain": "The trace id identifies the whole request and never changes. Each hop creates its own span, whose id becomes the parent id seen by the next hop. The sampling decision is made once at the edge and propagated, otherwise you would get partial traces."
+    },
+    {
+      "q": "A 99.9% availability SLO over 30 days. Roughly how much total downtime does the error budget allow?",
+      "options": ["About 4 minutes", "About 43 minutes", "About 7 hours", "About 72 hours"],
+      "answer": [1],
+      "explain": "0.1% of 30 days = 0.001 x 43,200 minutes = 43.2 minutes. 99.99% would be about 4.3 minutes and 99% about 7.2 hours."
+    },
+    {
+      "q": "The error ratio over the last hour is 1.44% against a 99.9% SLO. What is the burn rate and what does it mean?",
+      "options": [
+        "14.4; at this rate the whole 30-day budget is gone in about 50 hours",
+        "1.44; the budget lasts exactly 30 days",
+        "144; the budget is gone in 5 hours",
+        "0.144; there is no cause for concern"
+      ],
+      "answer": [0],
+      "explain": "Burn rate = observed error ratio / allowed error ratio = 1.44% / 0.1% = 14.4. A burn rate of 1 would consume exactly the budget in 30 days; 14.4 consumes it in 720 / 14.4 = 50 hours, which is 2% of the budget per hour."
+    },
+    {
+      "q": "Why do multi-window burn-rate alerts require BOTH a long and a short window to exceed the threshold? Select all that apply.",
+      "options": [
+        "The long window ensures a significant amount of budget is really being spent, filtering brief blips",
+        "The short window makes the alert stop quickly once the problem is fixed",
+        "It halves the cost of evaluating the alert",
+        "It guarantees the alert fires before any user notices an error"
+      ],
+      "answer": [0, 1],
+      "explain": "Long window gives precision (not a blip), short window gives fast reset (the incident is still ongoing). Together they reduce both false pages and stale pages. They do not reduce evaluation cost and cannot detect problems before they occur."
+    },
+    {
+      "q": "Which statements about correlation IDs and structured logs are correct? Select all that apply.",
+      "options": [
+        "Adding the id automatically in the logger is more reliable than asking each developer to include it",
+        "The request context must be restored or cleared when the request ends, especially on pooled threads",
+        "Log messages should be free-form sentences so they are easy to read; structure is not important for machines",
+        "Redacting secrets in the logger is safer than relying on code review to catch every log statement"
+      ],
+      "answer": [0, 1, 3],
+      "explain": "Defaults in shared infrastructure beat discipline. A leaked ThreadLocal on a pooled thread labels the next request with the wrong id. Structured (JSON) logs let pipelines index fields instead of parsing prose, so option 3 is wrong."
+    }
+  ]
+}

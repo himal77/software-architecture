@@ -1,0 +1,115 @@
+{
+  "title": "Chapter 13 Quiz — Infrastructure Patterns",
+  "questions": [
+    {
+      "q": "Your database has a 5 minute outage. Every pod's liveness probe checks the database connection. What happens?",
+      "options": [
+        "Pods are removed from the load balancer but keep running",
+        "Kubernetes restarts the containers repeatedly, adding load and delay without fixing the database",
+        "Nothing; liveness probes are ignored when a dependency is down",
+        "The Deployment is rolled back automatically"
+      ],
+      "answer": [1],
+      "explain": "A failing liveness probe means 'restart this container'. Restarting cannot repair a dependency, so you get a restart storm and slower recovery. Dependency checks belong in the readiness probe, which only withholds traffic."
+    },
+    {
+      "q": "Which are correct about the three probe types? Select all that apply.",
+      "options": [
+        "A failing readiness probe removes the pod from Service endpoints without restarting it",
+        "A startup probe delays liveness checks until the application has booted",
+        "A failing liveness probe removes the pod from the Service but never restarts it",
+        "Readiness is the right place to flip to 'not ready' during graceful shutdown"
+      ],
+      "answer": [0, 1, 3],
+      "explain": "Readiness controls traffic, liveness controls restarts, startup protects slow boots from premature liveness failures. Liveness failure restarts the container, so option 2 is wrong."
+    },
+    {
+      "q": "A container has memory request 512Mi and limit 512Mi and a Java heap that grows past it. What happens?",
+      "options": [
+        "It is throttled, becoming slower",
+        "The container is OOMKilled and restarted",
+        "The scheduler moves it to a larger node",
+        "Memory is borrowed from neighbouring pods"
+      ],
+      "answer": [1],
+      "explain": "Memory is incompressible: exceeding the limit gets the container killed (OOMKilled). CPU, by contrast, is compressible and over-limit usage is throttled. This is also why the JVM should be told the container limit (MaxRAMPercentage) and leave room for non-heap memory."
+    },
+    {
+      "q": "Why is the HorizontalPodAutoscaler's CPU target meaningless if no CPU request is set?",
+      "options": [
+        "Utilization is computed as a percentage of the CPU request",
+        "The HPA only works for memory",
+        "Kubernetes refuses to start pods without requests",
+        "The metrics server does not report CPU for such pods"
+      ],
+      "answer": [0],
+      "explain": "averageUtilization: 70 means 70% of the requested CPU. Without a request there is no denominator, and the HPA cannot compute utilization for the pod."
+    },
+    {
+      "q": "Which Dockerfile practices reduce risk or improve reproducibility? Select all that apply.",
+      "options": [
+        "Pinning the base image to an exact tag (or digest) instead of 'latest'",
+        "Multi-stage builds so build tools stay out of the runtime image",
+        "Running the process as a non-root numeric UID",
+        "Using the shell form of ENTRYPOINT so a shell can expand variables"
+      ],
+      "answer": [0, 1, 2],
+      "explain": "Pinned tags make builds reproducible, multi-stage builds shrink the attack surface, non-root limits damage after a compromise. Shell form puts /bin/sh as PID 1, which does not forward SIGTERM to the JVM and breaks graceful shutdown; use the exec form."
+    },
+    {
+      "q": "On SIGTERM, why should a service keep ACCEPTING requests for a short drain delay after readiness turns false?",
+      "options": [
+        "Endpoint removal propagates asynchronously, so load balancers may still send requests for a few seconds",
+        "Because readiness probes are evaluated only every minute by design",
+        "To give Kubernetes time to schedule a replacement pod on the same node",
+        "Because closing a listener always crashes the JVM"
+      ],
+      "answer": [0],
+      "explain": "Kubernetes sends SIGTERM and begins endpoint removal at the same time; kube-proxy, ingress and meshes catch up later. Refusing immediately causes connection errors for requests still being routed to the terminating pod."
+    },
+    {
+      "q": "terminationGracePeriodSeconds is 45. The app uses a 10 s drain delay and waits up to 60 s for in-flight requests. What is the consequence?",
+      "options": [
+        "None; the app's timeout overrides Kubernetes",
+        "After 45 s the kubelet sends SIGKILL, so slow in-flight requests are cut off before the app's own deadline",
+        "Kubernetes extends the grace period automatically while requests are in flight",
+        "The pod is marked Completed"
+      ],
+      "answer": [1],
+      "explain": "The kubelet enforces the grace period regardless of what the app is doing. The application's total shutdown budget (drain + wait + cleanup) must be comfortably smaller than terminationGracePeriodSeconds."
+    },
+    {
+      "q": "Which are consistent with twelve-factor configuration? Select all that apply.",
+      "options": [
+        "Reading per-deploy settings from environment variables so one build runs in every environment",
+        "Failing at startup, listing all missing required variables",
+        "Committing production passwords in application-prod.properties for convenience",
+        "Never writing secret values to logs or error messages"
+      ],
+      "answer": [0, 1, 3],
+      "explain": "Config that varies between deploys is kept out of the code and artifact. Fail-fast with a full list saves repeated restart cycles. Secrets in source control are a leak waiting to happen; they should come from a Secret or a secret manager."
+    },
+    {
+      "q": "Why does the canary analysis compare the canary with a live baseline and require a minimum sample size? Select all that apply.",
+      "options": [
+        "A shared problem (such as a downstream outage) hits both versions and should not be blamed on the new release",
+        "With very few requests, 0 errors says almost nothing, so promoting would be a guess",
+        "Baselines make canaries faster than blue/green in every case",
+        "A tolerance (slack) avoids rolling back over ordinary random variation"
+      ],
+      "answer": [0, 1, 3],
+      "explain": "Relative comparison cancels common noise, sample size controls statistical confidence, and a tolerance stops flapping. Nothing about this makes canaries universally faster than blue/green: canaries trade speed for limited blast radius."
+    },
+    {
+      "q": "Compared with a canary release, blue/green deployment...",
+      "options": [
+        "Needs a second full environment but allows an instant switch-back by repointing traffic",
+        "Exposes only 1% of users to the new version first",
+        "Requires no extra capacity at any time",
+        "Cannot be used with a database"
+      ],
+      "answer": [0],
+      "explain": "Blue/green runs two complete environments and flips traffic at once, giving fast rollback at the price of double capacity and an all-at-once exposure. Gradual percentages describe canary. Database schema changes still need backward-compatible migrations (expand/contract) under either strategy."
+    }
+  ]
+}

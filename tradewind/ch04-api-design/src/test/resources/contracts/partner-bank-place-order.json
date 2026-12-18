@@ -1,0 +1,21 @@
+{
+  "consumer": "partner-bank-app",
+  "provider": "tradewind-order-api",
+  "description": "POST /v1/orders -> 201. Lists ONLY the fields the partner bank actually reads.",
+  "request": {
+    "method": "POST",
+    "path": "/v1/orders",
+    "headers": { "X-User-Id": "alice", "Idempotency-Key": "contract-test-1" },
+    "body": { "symbol": "BTC/EUR", "side": "BUY", "quantity": 2, "limitPrice": "60000.50" }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "id": "string",
+      "symbol": "string",
+      "quantity": "number",
+      "limitPrice": "string",
+      "status": "string"
+    }
+  }
+}

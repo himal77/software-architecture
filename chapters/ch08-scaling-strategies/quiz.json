@@ -1,0 +1,143 @@
+{
+  "title": "Chapter 8 Quiz — Scaling Strategies",
+  "questions": [
+    {
+      "q": "Which of the following must be true of a service before you can safely scale it horizontally behind a load balancer? Select all that apply.",
+      "options": [
+        "Any instance can serve any request, because per-user state lives in a shared store or in the request",
+        "Every instance runs on identical hardware",
+        "Instances can be started and stopped at any time without losing user data",
+        "Each user is pinned permanently to one instance"
+      ],
+      "answer": [
+        0,
+        2
+      ],
+      "explain": "Stateless services keep session and business state outside the process (database, cache, token), so instances are interchangeable and disposable. Identical hardware is not required (weighted balancing exists for mixed fleets), and permanent pinning is exactly what prevents scaling in, failover and even distribution."
+    },
+    {
+      "q": "Weights 5, 1, 1 are given to backends a, b, c. What is the main advantage of smooth weighted round robin over the naive version that repeats each node 'weight' times in a row?",
+      "options": [
+        "It sends more total traffic to the heavy node",
+        "It detects unhealthy nodes automatically without health checks",
+        "It keeps the same long-run ratio but interleaves picks (a a b a c a a), avoiding bursts on one node",
+        "It uses less memory"
+      ],
+      "answer": [
+        2
+      ],
+      "explain": "Both give 5:1:1 over time. The smooth variant (nginx) spreads the picks so the heavy node does not take five requests back to back. It does not change the ratio, and health still comes from health checks."
+    },
+    {
+      "q": "When is least-connections a better choice than round robin? Select all that apply.",
+      "options": [
+        "Request costs vary a lot (quick lookups mixed with slow reports)",
+        "One instance is temporarily slow (GC pause, noisy neighbour) and requests pile up on it",
+        "All requests are identical and instant",
+        "You need the same client always to reach the same instance"
+      ],
+      "answer": [
+        0,
+        1
+      ],
+      "explain": "Least-connections follows work in progress, so a slow node naturally stops receiving new requests. With identical, instant requests round robin is just as good and simpler. Same-client affinity needs key hashing, not least-connections."
+    },
+    {
+      "q": "Your IP-hash balancer uses hash(ip) % N. A node is removed from the pool. What happens, and what is the better design?",
+      "options": [
+        "Only the removed node's clients move; nothing better is needed",
+        "Almost every client is re-assigned; rendezvous or consistent hashing moves only the removed node's clients",
+        "No client moves because hashes are stable",
+        "All clients move to a single surviving node, which is unavoidable"
+      ],
+      "answer": [
+        1
+      ],
+      "explain": "Changing N changes the result of the modulo for most keys, so most clients lose their warm cache. Rendezvous (highest-random-weight) or consistent hashing only reassigns keys owned by the removed node, spreading them across the survivors."
+    },
+    {
+      "q": "A 4-replica service runs at 120% of a 60% CPU target. By the target-utilisation formula, desired = ceil(current * metric / target). What is desired, and what should a well-designed autoscaler do next when load drops?",
+      "options": [
+        "8 replicas; scale up promptly but scale down only after a stabilisation window of consistently lower recommendations",
+        "8 replicas; scale down immediately when the metric falls",
+        "5 replicas; add one at a time",
+        "2 replicas; scale down because 120 is above target"
+      ],
+      "answer": [
+        0
+      ],
+      "explain": "4 * (120/60) = 8. Scaling up late drops requests, scaling down late only costs a few instance-minutes, so scale-up is immediate and scale-down waits for the whole window to agree (HPA stabilisation). That prevents flapping, where each new instance pays cold-start and warm-up costs."
+    },
+    {
+      "q": "Which of the following contribute to autoscaler flapping? Select all that apply.",
+      "options": [
+        "A metric that oscillates around the target with no tolerance band",
+        "Reacting to every reading with no stabilisation window or cooldown",
+        "A scale-down stabilisation window that is longer than typical dips in load",
+        "Scaling down based on a single low reading right after a spike"
+      ],
+      "answer": [
+        0,
+        1,
+        3
+      ],
+      "explain": "Noise around the target without a tolerance band, and decisions made from each single reading without a window, make the replica count bounce, and every new instance pays cold-start and warm-up costs. A window that outlasts the dips is the cure, not a cause: it holds capacity through them."
+    },
+    {
+      "q": "A user updates their profile and immediately reloads, but sees the old data. The read went to an asynchronous replica. Which fix gives read-your-writes without sending all reads to the primary?",
+      "options": [
+        "Make all replicas synchronous for every write regardless of latency",
+        "Tell the user to refresh again",
+        "Always read from the primary for every user",
+        "Remember the primary's log position of the session's last write and only read from replicas that have applied at least that position, else use the primary"
+      ],
+      "answer": [
+        3
+      ],
+      "explain": "A position (LSN) token is exact, cheap and independent of clocks. Synchronous replication hurts write latency and availability, 'always primary' defeats the purpose of replicas, and a fixed time window ('primary for 5 s') fails whenever lag exceeds the guess."
+    },
+    {
+      "q": "A queue sits in front of the settlement service, which can process 100 messages/s. Which statements are correct? Select all that apply.",
+      "options": [
+        "A burst of 1,000 messages is absorbed and drained over about 10 seconds, so the service can be sized for the average rate",
+        "If messages arrive at 150/s continuously, the queue only delays the overload until it fills",
+        "An unbounded queue is the safest design because nothing is ever rejected",
+        "A bounded queue turns overload into explicit back-pressure for producers"
+      ],
+      "answer": [
+        0,
+        1,
+        3
+      ],
+      "explain": "Load leveling trades latency for a lower required peak capacity, but if the average inflow exceeds the drain rate nothing saves you except more consumers or shedding. Unbounded queues turn overload into unbounded latency and memory (and eventual failure); bounding them makes overload visible."
+    },
+    {
+      "q": "Peak is 3,000 QPS. A load test shows one instance sustains 500 QPS. You target 70% utilisation and want N+1 redundancy. How many instances?",
+      "options": [
+        "6",
+        "9",
+        "10",
+        "12"
+      ],
+      "answer": [
+        2
+      ],
+      "explain": "ceil(3000 / (500 * 0.7)) = ceil(8.57) = 9, plus one spare = 10. The naive 3000/500 = 6 runs every node at 100%, with no headroom for latency spikes, failures or deploys. With 10 instances, losing one leaves 9 at about 67%, still under the 70% target."
+    },
+    {
+      "q": "Which statements about vertical versus horizontal scaling are accurate? Select all that apply.",
+      "options": [
+        "Vertical scaling is operationally simple but has a hardware ceiling and remains a single point of failure",
+        "Horizontal scaling adds fault tolerance but requires stateless services or partitioned state, and a balancer",
+        "Horizontal scaling always lowers cost per request",
+        "A database is usually scaled vertically (and with read replicas) before it is sharded"
+      ],
+      "answer": [
+        0,
+        1,
+        3
+      ],
+      "explain": "Bigger machines avoid distribution complexity until you hit the ceiling; more machines buy resilience and capacity at the cost of coordination. Horizontal scaling is not automatically cheaper, since it adds overhead. Stateful stores are normally scaled up and out via replicas first, sharding last because it is expensive to operate."
+    }
+  ]
+}

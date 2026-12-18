@@ -1,0 +1,115 @@
+{
+  "title": "Chapter 14 Quiz — Security Architecture",
+  "questions": [
+    {
+      "q": "Alice holds a valid, unexpired token with the scope orders:read. She calls GET /orders/ord-77, which belongs to Bob, and the API returns it. What is this vulnerability?",
+      "options": [
+        "Broken authentication: the token should have been rejected",
+        "Cross-site request forgery",
+        "Broken object level authorization (BOLA/IDOR): the server never checked that Alice owns the object",
+        "SQL injection through the order id"
+      ],
+      "answer": [2],
+      "explain": "Authentication worked (the token is valid). Authorization failed at the object level: a scope says what kind of action a caller may take, not which objects. Every request must check ownership using the identity from the verified token. Random UUIDs only make ids harder to guess; they are not an access control."
+    },
+    {
+      "q": "Which measures defend against forged JWTs that exploit the alg header? Select all that apply.",
+      "options": [
+        "Pin the expected algorithm in server configuration",
+        "Let the token's alg header choose the verifier so different clients can use different algorithms",
+        "Reject tokens with alg none",
+        "Base64-encode the payload so attackers cannot edit it"
+      ],
+      "answer": [0, 2],
+      "explain": "The header is attacker-controlled, so it must never select the verification method; that is what enables alg=none and RS256-to-HS256 key confusion. Base64 is an encoding, not protection: anyone can decode and re-encode a payload. Only the signature check makes edits detectable."
+    },
+    {
+      "q": "A standard signed JWT (JWS) is issued with the claim \"roles\":\"TRADER\". Which statement is correct?",
+      "options": [
+        "The payload is encrypted, so only the server can read it",
+        "The payload is only Base64URL-encoded and signed: anyone can read it, but nobody can change it undetected",
+        "The payload cannot be changed, so no further validation of claims is needed",
+        "The signature hides the payload from intermediaries"
+      ],
+      "answer": [1],
+      "explain": "A JWS provides integrity and authenticity, not confidentiality. Never put secrets in it. (JWE exists for encrypted tokens.) The claims still need validating: exp, nbf, iss and aud."
+    },
+    {
+      "q": "Why does the signature comparison use MessageDigest.isEqual instead of Arrays.equals?",
+      "options": [
+        "isEqual is the only method that works on byte arrays",
+        "isEqual decodes Base64 automatically",
+        "Arrays.equals does not compare array lengths",
+        "isEqual takes the same time however many leading bytes match, so response timing leaks nothing about a forged MAC"
+      ],
+      "answer": [3],
+      "explain": "Arrays.equals returns at the first difference. An attacker measuring response times could in principle learn how many leading bytes of a guessed MAC were correct and recover a valid one byte at a time. Constant-time comparison closes that side channel. The same applies to password-hash comparison."
+    },
+    {
+      "q": "Which are properties of a good password storage scheme? Select all that apply.",
+      "options": [
+        "A unique random salt per user",
+        "Deliberately slow, tunable work (iterations or memory cost)",
+        "A fast hash such as SHA-256, so logins are cheap",
+        "The algorithm and cost parameter stored with the hash so the cost can be raised later"
+      ],
+      "answer": [0, 1, 3],
+      "explain": "Salts defeat precomputed tables and hide duplicate passwords. Slowness is the point: a stolen database must be expensive to brute-force, and fast hashes (SHA-256) let a GPU test billions of guesses per second. Storing the parameters with the hash enables transparent upgrades: verify with the old count, then rehash on the next successful login."
+    },
+    {
+      "q": "What is the safe procedure to rotate a JWT signing key without logging every user out?",
+      "options": [
+        "Add the new key and make it the signing key; keep the old key verifying until the longest token lifetime has passed; then retire it",
+        "Replace the key in place and ask users to log in again",
+        "Retire the old key first, then add the new one",
+        "Sign with both keys and put both signatures in the token"
+      ],
+      "answer": [0],
+      "explain": "Tokens carry a kid, so the verifier can hold several keys. New tokens use the new key; old tokens remain valid until they expire naturally, after which the old key is retired. In a key-compromise emergency, retire immediately and accept the forced re-login."
+    },
+    {
+      "q": "Besides the signature, which checks must a resource server perform on an access token? Select all that apply.",
+      "options": [
+        "exp (not expired, allowing only a small bounded clock skew)",
+        "aud (the token was issued for THIS API)",
+        "The length of the payload JSON",
+        "iss (it was issued by the identity provider we trust)"
+      ],
+      "answer": [0, 1, 3],
+      "explain": "A correctly signed token can still be expired, meant for another service (replay across APIs), or issued by an unexpected issuer. nbf is checked too. Payload length has no security meaning."
+    },
+    {
+      "q": "Which attacks does a hash-chained audit log detect on its own, without any externally stored checkpoint? Select all that apply.",
+      "options": [
+        "Editing the content of an old entry",
+        "Deleting an entry from the middle",
+        "Deleting the most recent entries (truncating the tail)",
+        "An attacker with write access who recomputes every hash from the edited entry onward"
+      ],
+      "answer": [0, 1],
+      "explain": "Editing or deleting a middle entry breaks the chain from that point. Truncating the tail leaves a perfectly valid shorter chain, and an attacker who can rewrite storage can recompute all later hashes. Defence: anchor the head hash (or signed checkpoints) in a system the attacker cannot write to, such as WORM storage or a separate service. A hash chain is tamper-evident, not tamper-proof."
+    },
+    {
+      "q": "Which statements about protecting login endpoints against credential stuffing are correct? Select all that apply.",
+      "options": [
+        "Locking an account permanently after N failures lets an attacker deny service to victims on purpose",
+        "Exponential back-off with a cap slows guessing while limiting that denial-of-service risk",
+        "Credential stuffing replays passwords leaked from other sites, so a strong password policy alone does not stop it",
+        "Telling the user whether the username or the password was wrong improves security"
+      ],
+      "answer": [0, 1, 2],
+      "explain": "Throttle per account and per source, use short exponential lockouts, and add defences like breached-password checks, MFA and bot detection. Distinct error messages let attackers enumerate valid usernames, so login failures should be uniform."
+    },
+    {
+      "q": "In STRIDE, an operator edits the audit table and later claims he never performed an action. Which category is the threat and which mitigation addresses it?",
+      "options": [
+        "Spoofing: stronger passwords",
+        "Denial of service: rate limiting",
+        "Repudiation: tamper-evident, append-only audit logging with the actor recorded",
+        "Information disclosure: encryption at rest"
+      ],
+      "answer": [2],
+      "explain": "Repudiation is the ability to deny an action because nothing can prove it. The fix is trustworthy, tamper-evident logs tied to authenticated identities. STRIDE is a checklist per component: Spoofing, Tampering, Repudiation, Information disclosure, Denial of service, Elevation of privilege."
+    }
+  ]
+}

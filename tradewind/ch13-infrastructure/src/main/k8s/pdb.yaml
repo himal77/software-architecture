@@ -1,0 +1,10 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: orders-service
+spec:
+  # Voluntary disruptions (node drains, cluster upgrades) may never take the service below 2 ready pods.
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: orders-service

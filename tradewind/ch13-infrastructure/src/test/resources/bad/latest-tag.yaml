@@ -1,0 +1,84 @@
+# DELIBERATELY BAD: expect exactly one rule to fire
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders-service
+  labels:
+    app: orders-service
+spec:
+  replicas: 3
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app: orders-service
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0   # never reduce capacity during a deploy
+      maxSurge: 1         # add one new pod, wait for readiness, then retire an old one
+  template:
+    metadata:
+      labels:
+        app: orders-service
+    spec:
+      # Must exceed the app's drain delay + max in-flight wait (see GracefulShutdown), or the kubelet SIGKILLs mid-request.
+      terminationGracePeriodSeconds: 45
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: orders-service
+      containers:
+        - name: orders
+          image: registry.tradewind.example/tradewind/orders-service:latest
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: orders-config
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: orders-db
+                  key: password
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 512Mi   # memory limit == request: memory cannot be compressed, over-use means OOMKill
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          # Startup protects slow JVM boot from the liveness probe; liveness restarts a wedged process;
+          # readiness gates traffic (dependencies, shutdown).
+          startupProbe:
+            httpGet: { path: /startupz, port: http }
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet: { path: /livez, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            failureThreshold: 2
+      volumes:
+        - name: tmp
+          emptyDir: {}

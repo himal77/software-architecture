@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: orders-config
+data:
+  # Non-secret, per-environment settings: the twelve-factor "config in the environment" rule.
+  # Secrets (DB_PASSWORD) come from a Secret, never from this file.
+  PORT: "8080"
+  LOG_LEVEL: INFO
+  DB_URL: jdbc:postgresql://orders-db:5432/orders
+  SHUTDOWN_DRAIN_SECONDS: "10"

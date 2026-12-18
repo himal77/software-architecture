@@ -1,0 +1,115 @@
+{
+  "title": "Chapter 7 Quiz — Data Pipelines and Streaming",
+  "questions": [
+    {
+      "q": "In a partitioned log such as a Kafka topic, what ordering is guaranteed?",
+      "options": [
+        "Global order across all partitions of the topic",
+        "Order by event time across partitions",
+        "Order only within a single partition",
+        "No ordering at all"
+      ],
+      "answer": [2],
+      "explain": "Each partition is an append-only sequence with increasing offsets, so order is preserved inside it. Across partitions there is no ordering guarantee, which is why you choose a key (the symbol or account) so that everything that must stay ordered lands in one partition."
+    },
+    {
+      "q": "Which statements about consumer groups are true? Select all that apply.",
+      "options": [
+        "Within a group each partition is read by at most one member at a time",
+        "Adding members beyond the partition count increases throughput indefinitely",
+        "Two different groups each receive every message of the topic",
+        "Committed offsets are shared between all groups on the topic"
+      ],
+      "answer": [0, 2],
+      "explain": "One owner per partition gives ordered, non-duplicated processing, and separate groups track their own offsets so each gets the full stream. Extra members beyond the partition count sit idle (parallelism is capped by partitions), and offsets are tracked per group, not shared."
+    },
+    {
+      "q": "A consumer processes a batch, then crashes before committing its offsets. What happens when another member takes over the partition?",
+      "options": [
+        "The batch is lost because it was already read",
+        "The batch is read again from the last committed offset (at-least-once)",
+        "The new member skips ahead to the newest offset",
+        "The topic is paused until an operator intervenes"
+      ],
+      "answer": [1],
+      "explain": "Progress is only recorded by the commit. The new owner resumes from the last committed offset, so the processed-but-uncommitted records arrive again. This is at-least-once delivery: duplicates are possible, loss is not. Committing before processing would flip this to at-most-once."
+    },
+    {
+      "q": "Which are needed to get an effectively exactly-once result on the consumer side? Select all that apply.",
+      "options": [
+        "At-least-once delivery (commit after processing)",
+        "An idempotent effect, for example deduplication by a unique event id",
+        "A network that never loses or delays messages",
+        "Recording the dedupe marker atomically with the business change (same transaction or unique constraint)"
+      ],
+      "answer": [0, 1, 3],
+      "explain": "Exactly-once processing is built from at-least-once delivery plus an idempotent effect, and the dedupe record must commit together with the effect, otherwise a crash between them re-opens the duplicate window. A perfect network is not something you can rely on, which is the reason for the whole construction."
+    },
+    {
+      "q": "Why are OHLC candles computed from event time rather than processing time?",
+      "options": [
+        "Event time is cheaper to compute",
+        "Processing time is not available in stream processors",
+        "Event time prevents events from being duplicated",
+        "Delays and out-of-order arrival would otherwise move trades into the wrong minute and make replays give different results"
+      ],
+      "answer": [3],
+      "explain": "A trade belongs to the minute in which it happened. With processing time, network jitter or a consumer backlog changes which candle it lands in, and reprocessing the same log would produce different candles. Event time makes results deterministic and replayable."
+    },
+    {
+      "q": "Which statements about watermarks are true? Select all that apply.",
+      "options": [
+        "A watermark expresses 'no events older than this timestamp are expected any more'",
+        "A common strategy is the highest event time seen so far minus a tolerated out-of-orderness",
+        "A watermark always equals the current wall-clock time",
+        "A watermark guarantees that no late event can ever arrive"
+      ],
+      "answer": [0, 1],
+      "explain": "A watermark is a heuristic progress marker in event time, usually max event time minus a bound, used to decide when a window can fire. It is not wall-clock time and it is not a guarantee: late events can still arrive, which is why allowed lateness and side outputs exist."
+    },
+    {
+      "q": "An event arrives for a window that was already fired and whose allowed-lateness period has ended. What is the best handling?",
+      "options": [
+        "Drop it silently to keep the pipeline simple",
+        "Add it to the current window so no data is lost",
+        "Route it to a side output or dead-letter destination so it can be audited or corrected later",
+        "Stop the whole job and alert an operator"
+      ],
+      "answer": [2],
+      "explain": "Dropping silently loses data without a trace, and adding it to the wrong window corrupts that window's numbers. A side output keeps the stream running while preserving the event for monitoring, auditing or a batch correction."
+    },
+    {
+      "q": "A fast producer feeds a slow consumer. Which approaches apply back-pressure instead of hiding the problem? Select all that apply.",
+      "options": [
+        "A bounded queue whose put() blocks the producer when full",
+        "Rejecting new work immediately (for example HTTP 429) when the queue is full",
+        "An unbounded in-memory queue so the producer never waits",
+        "A pull-based consumer that fetches at its own pace from a durable log"
+      ],
+      "answer": [0, 1, 3],
+      "explain": "Blocking, rejecting and pull-based consumption all make the limit visible and bound resource use. An unbounded queue does not remove the overload; it postpones it until the process runs out of memory."
+    },
+    {
+      "q": "Why does a pipeline move a message to a dead-letter queue after N failed attempts instead of retrying forever?",
+      "options": [
+        "DLQs make the message process faster",
+        "Retrying is not permitted by at-least-once delivery",
+        "It guarantees exactly-once processing",
+        "A poison message would otherwise block every message behind it in the partition (head-of-line blocking)"
+      ],
+      "answer": [3],
+      "explain": "Because a partition is processed in order, one message that always fails would stall everything after it. Parking it with the failure reason keeps the stream moving; the trade-off is that the parked event needs monitoring and a manual or automated replay."
+    },
+    {
+      "q": "Which statements about the dual-write problem and Change Data Capture are correct? Select all that apply.",
+      "options": [
+        "CDC reads the database transaction log and turns committed changes into events",
+        "Writing to the database and then to Kafka in two steps is atomic if you add a retry loop",
+        "The outbox pattern stores the event in a table in the same transaction as the business change",
+        "CDC requires every table to be backed by a single-partition topic"
+      ],
+      "answer": [0, 2],
+      "explain": "The log is the committed truth, so deriving events from it (or from an outbox row written in the same transaction) cannot produce an event for a rolled-back change. Two separate writes plus retries are not atomic: a crash between them still leaves the systems inconsistent. CDC has no single-partition requirement."
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+{
+  "title": "Chapter 1 Quiz — The Architect's Mindset",
+  "questions": [
+    {
+      "q": "A system has 10 million requests per day. Roughly what average QPS is that?",
+      "options": ["About 10", "About 100", "About 1,000", "About 10,000"],
+      "answer": [1],
+      "explain": "10,000,000 / 86,400 seconds is about 116. Memorise: 1M/day is ~12 QPS, so 10M/day is ~100 QPS."
+    },
+    {
+      "q": "Which of these should you size the system for? Select all that apply.",
+      "options": ["Average QPS", "Peak QPS", "A safety margin above peak", "Minimum overnight QPS"],
+      "answer": [1, 2],
+      "explain": "Traffic is bursty, so capacity is sized for peak (average x peak factor) plus headroom. Average hides the bursts that cause outages."
+    },
+    {
+      "q": "Why must money never be stored in a double? Select all that apply.",
+      "options": [
+        "Binary floating point cannot represent most decimal fractions exactly",
+        "Doubles are slower than BigDecimal",
+        "Rounding errors accumulate across many operations",
+        "Doubles cannot hold values above 1,000"
+      ],
+      "answer": [0, 2],
+      "explain": "0.1 + 0.2 = 0.30000000000000004. The errors are tiny, but they accumulate and reconciliation fails. Speed and range are not the issue."
+    },
+    {
+      "q": "What does 'make invalid states unrepresentable' mean for the Order class?",
+      "options": [
+        "Validate orders in a separate service before saving",
+        "Enforce the rules in the constructor so an invalid Order object can never exist",
+        "Log a warning when an order looks wrong",
+        "Use a database constraint as the only check"
+      ],
+      "answer": [1],
+      "explain": "If the constructor rejects bad input, every piece of code holding an Order can trust it. Validation that callers must remember to call will eventually be forgotten."
+    },
+    {
+      "q": "Which parts must a useful ADR contain? Select all that apply.",
+      "options": ["The context that forced a decision", "The decision", "The alternatives that were rejected", "The consequences, including downsides"],
+      "answer": [0, 1, 2, 3],
+      "explain": "All four. The rejected alternatives and downsides are what future readers need most, because they explain why the obvious choice was not taken."
+    },
+    {
+      "q": "A decision recorded in an ADR turns out to be wrong a year later. What is the correct action?",
+      "options": [
+        "Edit the old ADR so it shows the right decision",
+        "Delete the old ADR",
+        "Write a new ADR and mark the old one as superseded by it",
+        "Leave it, and just change the code"
+      ],
+      "answer": [2],
+      "explain": "ADRs are history. You keep the old record (it explains why the code looked the way it did) and link it to the new decision."
+    },
+    {
+      "q": "In POST /orders, which steps belong on the critical (synchronous) path?",
+      "options": ["Validate the order", "Reserve the customer's funds", "Send the confirmation e-mail", "Update the analytics dashboard"],
+      "answer": [0, 1],
+      "explain": "Ask 'if this fails, should the request fail?'. Validation and fund reservation: yes. E-mail and analytics: no, move them to an async path so a provider outage cannot block orders."
+    },
+    {
+      "q": "A system needs 116 QPS average and 18 GB of data per year. What is the sensible architectural conclusion?",
+      "options": [
+        "Shard the database from day one",
+        "Introduce Kafka between every service",
+        "A single well-tuned database node is enough for now; document when to revisit",
+        "Use a multi-region active-active setup"
+      ],
+      "answer": [2],
+      "explain": "Numbers justify architecture. At this scale distributed complexity costs more than it buys. Record the trigger for revisiting (e.g. 10x growth) in an ADR."
+    }
+  ]
+}

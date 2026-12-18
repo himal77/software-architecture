@@ -1,0 +1,115 @@
+{
+  "title": "Chapter 15 Quiz — Classic System Designs (The Matching Engine)",
+  "questions": [
+    {
+      "q": "Resting bids: 100 (arrived first), 100 (arrived second), 101 (arrived last). A market sell arrives. Which bid is filled first?",
+      "options": [
+        "The bid at 100 that arrived first, because it has waited longest",
+        "The bid at 101, because price has priority over arrival time",
+        "The largest bid by quantity",
+        "Whichever the engine's thread picks first"
+      ],
+      "answer": [1],
+      "explain": "Price-time priority: best price first (for a seller, the highest bid), then earliest arrival within the same price. Time only breaks ties between equal prices."
+    },
+    {
+      "q": "A resting sell limit at 100 meets an incoming buy limit with price 105. At what price does the trade execute?",
+      "options": [
+        "105, the aggressor's limit",
+        "102.5, the midpoint",
+        "100, the resting order's price",
+        "Either, depending on which order was entered first by the client"
+      ],
+      "answer": [2],
+      "explain": "Trades execute at the resting (maker) order's price; the aggressor receives the price improvement. The maker committed to its quoted price when it joined the book."
+    },
+    {
+      "q": "Why do real matching engines run one thread per symbol? Select all that apply.",
+      "options": [
+        "Matching needs one total order of commands, and one thread consuming a queue provides it",
+        "No locks are needed because the book is never shared between threads",
+        "The JVM cannot run more than one thread safely",
+        "Output is a pure function of the input log, so a standby can replay it and reach the same state"
+      ],
+      "answer": [0, 1, 3],
+      "explain": "Who arrived first decides who trades, so parallel mutation of one book gives nothing but races. A single writer gives determinism, no lock contention, replay for failover and audit. Scaling is done by sharding symbols across engines, not by threading inside one book."
+    },
+    {
+      "q": "What is the difference between IOC and FOK?",
+      "options": [
+        "FOK rests its unfilled remainder in the book; IOC cancels it",
+        "IOC cancels the whole order if it cannot be filled completely",
+        "They are the same; the names differ per exchange",
+        "FOK executes fully or not at all; IOC fills what it can immediately and cancels the rest"
+      ],
+      "answer": [3],
+      "explain": "Immediate-Or-Cancel allows partial fills; Fill-Or-Kill does not. Because trades are published facts that cannot be undone, FOK must check available liquidity before executing anything."
+    },
+    {
+      "q": "Which amendments should send a resting order to the back of the queue at its price level? Select all that apply.",
+      "options": [
+        "Increasing the quantity",
+        "Reducing the quantity at the same price",
+        "Changing the limit price",
+        "Cancelling and re-submitting the same order"
+      ],
+      "answer": [0, 2, 3],
+      "explain": "Reducing size only gives liquidity away, so it can keep priority. Increasing size, moving the price, and cancel-and-resubmit (a new order) lose it; otherwise traders could queue early with a small order and inflate it later to jump ahead of everyone who waited."
+    },
+    {
+      "q": "A market buy arrives and the sell side of the book is empty. What should the engine do?",
+      "options": [
+        "Rest it in the book until a seller appears",
+        "Reject (or cancel) it; a market order never rests",
+        "Execute it at the last traded price",
+        "Convert it to a limit order at the best bid"
+      ],
+      "answer": [1],
+      "explain": "A market order has no price, so resting it would let it execute later at an arbitrary and possibly terrible price. Exchanges either reject it or cancel the unfilled remainder, and the client decides what to do next."
+    },
+    {
+      "q": "Which are good invariants for a seeded, randomized property test of a matching engine? Select all that apply.",
+      "options": [
+        "After every command, the best bid is strictly lower than the best ask",
+        "Submitted quantity equals traded (counted on both sides) plus cancelled plus rejected plus resting",
+        "Replaying the same input log produces byte-identical output",
+        "Every trade executes at the aggressor's limit price"
+      ],
+      "answer": [0, 1, 2],
+      "explain": "A crossed book, lost or created quantity, and nondeterministic replay are all bugs. The last statement is wrong: trades print at the resting order's price. A fixed seed makes any failure reproducible while still exploring thousands of sequences."
+    },
+    {
+      "q": "Why is a sorted map of price levels, each with a FIFO map, preferred here over one big priority queue ordered by (price, sequence)?",
+      "options": [
+        "Removing an order from the middle of a binary heap is O(n), while cancels make up most exchange traffic",
+        "A priority queue cannot order by two keys",
+        "Sorted maps use less memory than heaps in every case",
+        "Heaps are not available in Java"
+      ],
+      "answer": [0],
+      "explain": "A heap gives best-first access but not efficient removal by id. A TreeMap of levels gives O(log P) level lookup, O(1) best price and, with a per-level LinkedHashMap plus an id index, O(1) cancel. Choose data structures from the operation mix."
+    },
+    {
+      "q": "Which statements about Level-2 market data distributed as a snapshot plus deltas are correct? Select all that apply.",
+      "options": [
+        "Deltas carrying the absolute new total per price level are idempotent and self-repairing",
+        "Gapless sequence numbers let a client detect a missed message and re-fetch the snapshot",
+        "Deltas must include the ids of every participant's order",
+        "A client takes a snapshot at sequence N and applies only deltas with sequence greater than N"
+      ],
+      "answer": [0, 1, 3],
+      "explain": "L2 is aggregated depth, deliberately without order ids. Absolute totals avoid drift from lost or repeated messages, and sequence numbers make gaps visible. Snapshot-at-N plus deltas-after-N is how a client joins or recovers without a gap."
+    },
+    {
+      "q": "How does a matching engine scale and stay highly available? Select all that apply.",
+      "options": [
+        "Shard symbols across engines, each single-threaded and independent",
+        "Let several threads match against the same book, using fine-grained locks for speed",
+        "Run a hot standby that consumes the same ordered input log",
+        "Make the engine's output depend on wall-clock time so replicas stay in sync"
+      ],
+      "answer": [0, 2],
+      "explain": "Orders in different symbols never interact, so symbols shard cleanly. A standby fed with the identical input sequence reaches the identical state because processing is deterministic. Reading wall-clock time or racing threads inside the engine would destroy that determinism (timestamps should arrive as part of the input)."
+    }
+  ]
+}

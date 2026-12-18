@@ -1,0 +1,116 @@
+{
+  "title": "Chapter 4 Quiz — API Design Patterns",
+  "questions": [
+    {
+      "q": "A client reads page 1 of its order history (newest first, 4 per page). Before it requests page 2, one new order is inserted. What happens with offset pagination (?page=2&size=4)?",
+      "options": [
+        "Page 2 skips the new order and everything is consistent",
+        "The last row of page 1 reappears at the top of page 2 (a duplicate)",
+        "The server returns 409 Conflict because the data changed",
+        "Nothing, offset pagination snapshots the table on page 1"
+      ],
+      "answer": [1],
+      "explain": "An offset counts rows from the head, and in a live feed the head moves. One insert pushes every row down by one, so the last row of page 1 becomes the first row of page 2. Deleted rows cause the opposite problem: rows are skipped. Cursor pagination stores a position VALUE ('older than this id'), so inserts at the head cannot shift it."
+    },
+    {
+      "q": "Which are real advantages of cursor (keyset) pagination over offset pagination? Select all that apply.",
+      "options": [
+        "No duplicated or skipped rows when data is inserted during the scan",
+        "Cost stays flat on deep pages (an index seek instead of scanning and discarding OFFSET rows)",
+        "The client can jump straight to page 50",
+        "The server can change the cursor's internals without breaking clients when it is opaque"
+      ],
+      "answer": [0, 1, 3],
+      "explain": "Stable position, flat cost and an opaque, versioned cursor are the benefits. The price you pay is that random access ('jump to page 50') is impossible. Notes from Day 15 and 18 flagged 'consistency under inserts' as the part people forget; the performance argument is only half the answer."
+    },
+    {
+      "q": "A mobile app times out on POST /v1/orders and retries with the same Idempotency-Key and the same body. What should the server do?",
+      "options": [
+        "Create a second order, then let the client deduplicate",
+        "Return 409 Conflict because the key already exists",
+        "Return the original response (same status and body) without creating anything",
+        "Return 204 No Content"
+      ],
+      "answer": [2],
+      "explain": "The point of the key is that N identical requests have the effect of one, so the retry gets the stored result. A 409 would force the client to work out what happened to its first attempt. Only the same key with a DIFFERENT body is an error (422/409), because that is a client bug, not a retry."
+    },
+    {
+      "q": "Which details are needed for an Idempotency-Key implementation to be correct? Select all that apply.",
+      "options": [
+        "The lookup and the insert must be one atomic operation, or two concurrent retries both create an order",
+        "Keys must be scoped per authenticated user, so one user cannot replay another's stored response",
+        "The server must compare the new body with the stored one and reject a mismatch",
+        "Keys must be stored forever so they can never be reused"
+      ],
+      "answer": [0, 1, 2],
+      "explain": "A check-then-act race lets a double click create two orders; a global key space turns idempotency into an authorization leak; a changed body under the same key must be rejected, not silently replayed. Keys are normally kept for a bounded time (e.g. 24 hours, a Redis TTL), otherwise the store grows without limit."
+    },
+    {
+      "q": "User mallory calls GET /v1/orders/{id} for an order that belongs to alice. The ownership check fails. Which response is the stronger default for an order or wallet API, and why?",
+      "options": [
+        "403 Forbidden, because it is the semantically exact status and tells the client what happened",
+        "404 Not Found, identical to the response for an id that does not exist, so existence is not revealed",
+        "200 with an empty body, so the client does not crash",
+        "401 Unauthorized, because mallory is not allowed to see it"
+      ],
+      "answer": [1],
+      "explain": "This is BOLA (Broken Object Level Authorization), the OWASP API #1: the endpoint authenticated the caller but never asked whether the caller OWNS the object. Your Day 17 note uses 403, which is correct in that it blocks access; the stronger choice for sensitive resources is 404, because 403 confirms the object exists and lets an attacker enumerate ids. 401 means 'not authenticated', which mallory is."
+    },
+    {
+      "q": "Which statements about identity in the Order API are correct? Select all that apply.",
+      "options": [
+        "The caller's id must come from the validated token (gateway sets X-User-Id), not from the path or body",
+        "A path parameter like /wallets/{userId} is untrusted input",
+        "Using UUIDs instead of sequential ids makes the ownership check unnecessary",
+        "A request body with no ownerId field removes the mass assignment risk for that field"
+      ],
+      "answer": [0, 1, 3],
+      "explain": "Path and body are attacker-controlled; the JWT claim (via the gateway) is trusted identity. Unguessable ids are defence in depth, but a leaked or shared id would still be readable by anyone, so the ownership check is never optional. Binding the body to a record that simply lacks admin/owner/status fields makes mass assignment impossible by construction."
+    },
+    {
+      "q": "Why does the webhook signature cover timestamp + '.' + body instead of only the body?",
+      "options": [
+        "HMAC cannot be computed over the body alone",
+        "A body-only signature proves origin and integrity but not freshness, so a captured request could be replayed forever",
+        "It makes the signature shorter",
+        "It lets the receiver skip comparing the signature"
+      ],
+      "answer": [1],
+      "explain": "Your Day 16-19 notes call out HMAC as a recurring gap: the shared-secret signature proves who sent it and that it was not altered. But an identical captured request is also identical on replay, so 'different for every request' only holds if something that changes (the timestamp) is signed and the receiver enforces a window. Because t is inside the signed material, an attacker cannot refresh an old request by editing the header."
+    },
+    {
+      "q": "Which receiver-side behaviours are correct for verifying a webhook? Select all that apply.",
+      "options": [
+        "Compare the computed and received MAC with a constant-time function such as MessageDigest.isEqual",
+        "Reject timestamps outside a tolerance window, in the future as well as in the past",
+        "Verify against the parsed-and-re-serialised JSON so whitespace differences do not matter",
+        "Verify the HMAC over the raw bytes exactly as received"
+      ],
+      "answer": [0, 1, 3],
+      "explain": "String.equals returns at the first mismatching byte; the timing difference lets an attacker guess a MAC byte by byte. A far-future timestamp is as suspect as an old one (and could be pre-generated). The HMAC must be computed over the raw body: re-serialising changes bytes (key order, whitespace) and either breaks genuine requests or lets semantically different payloads through."
+    },
+    {
+      "q": "The order-api team renames the response field quantity to qty. Their own tests, updated for the rename, pass. Which mechanism catches the breakage BEFORE production?",
+      "options": [
+        "A bigger end-to-end test environment that boots every service",
+        "A consumer-driven contract (e.g. a Pact file) that the provider verifies in its own CI",
+        "A unit test of the controller",
+        "Bumping the API to /v2 after the consumers complain"
+      ],
+      "answer": [1],
+      "explain": "Unit tests test each service against its own beliefs, so both sides can be green while the boundary is broken (the Day 19 wallet balance/availableBalance story). E2E suites are slow, flaky and cannot be run per-provider-commit. A consumer-driven contract lists exactly what each consumer reads; the provider fails in CI the moment it removes or renames one, and can-i-deploy blocks the release."
+    },
+    {
+      "q": "Which changes to the 201 response of POST /v1/orders are breaking and require a new version (or an expand-contract migration)? Select all that apply.",
+      "options": [
+        "Adding an optional field feeUsd",
+        "Renaming limitPrice to price",
+        "Changing limitPrice from a string to a JSON number",
+        "Removing the status field",
+        "Adding a new endpoint GET /v1/orders/{id}/fills"
+      ],
+      "answer": [1, 2, 3],
+      "explain": "Removing, renaming and re-typing a field are breaking; adding an optional field or a new endpoint is not (old consumers ignore what they do not read). Changing the error format and making an optional request field required are also breaking. For a rename use expand-contract: publish both names, announce a deprecation window (e.g. 6 months), remove the old one last. The same table applies to CloudEvent payloads."
+    }
+  ]
+}

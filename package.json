@@ -1,0 +1,5 @@
+{
+  "dependencies": {
+    "@swttch/extend-kit": "^0.11.0"
+  }
+}

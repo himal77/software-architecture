@@ -1,0 +1,115 @@
+{
+  "title": "Chapter 10 Quiz — Advanced Patterns",
+  "questions": [
+    {
+      "q": "In an event-sourced wallet, what is the current balance?",
+      "options": [
+        "A column updated in place on every transaction",
+        "The result of folding all the wallet's events in order",
+        "The value in the most recent snapshot, always",
+        "The sum computed by the read model, which is the source of truth"
+      ],
+      "answer": [1],
+      "explain": "The events are the source of truth and state is derived by applying them in order. A snapshot is only a cache that shortens the fold, and a read model is derived data that can lag or be rebuilt."
+    },
+    {
+      "q": "Two concurrent withdrawals both load a wallet at version 7 and both try to append. Which statements are true with optimistic concurrency? Select all that apply.",
+      "options": [
+        "Both appends succeed because they carry the same expected version",
+        "The first append at expected version 7 succeeds",
+        "The second append is rejected with a concurrency error",
+        "The loser should reload the stream and re-run its decision against the new state"
+      ],
+      "answer": [1, 2, 3],
+      "explain": "The append is accepted only if the stream is still at the expected version. The loser's decision was based on stale state, so it must reload and decide again; blindly re-appending could overdraw the wallet."
+    },
+    {
+      "q": "Where should the rule 'balance must never go negative' be enforced in an event-sourced aggregate?",
+      "options": [
+        "In the apply (fold) method, by throwing when an event would make it negative",
+        "In the command handler (decide) before an event is emitted",
+        "In the read model, by hiding negative balances",
+        "In the event store, by inspecting every payload"
+      ],
+      "answer": [1],
+      "explain": "Rules are checked when deciding. Events are facts that already happened, and apply must accept them all, otherwise a rule change could make old history impossible to load."
+    },
+    {
+      "q": "Which are valid properties of snapshots? Select all that apply.",
+      "options": [
+        "Snapshot plus the events after it must equal a full replay",
+        "Deleting all snapshots must not change the system's behaviour, only its speed",
+        "A snapshot replaces the events before it, which can then be deleted from the log",
+        "A policy of 'every N events' should detect when one command jumps over a multiple of N"
+      ],
+      "answer": [0, 1, 3],
+      "explain": "A snapshot is a cache for rehydration speed. The log stays the source of truth, since you still need it for audit, rebuilding projections and new read models. A multi-event append can skip a boundary, so compare before and after versions rather than testing 'version % N == 0'."
+    },
+    {
+      "q": "A projection consumer is restarted and the broker redelivers the last 50 events. What makes the balance read model stay correct?",
+      "options": [
+        "Exactly-once delivery guaranteed by the broker",
+        "Remembering the last applied version per stream and ignoring anything at or below it",
+        "Running the consumer on a single thread",
+        "Subtracting the duplicate amounts afterwards in a nightly job"
+      ],
+      "answer": [1],
+      "explain": "Most brokers give at-least-once delivery, so handlers must be idempotent. Per-stream version tracking makes redelivery harmless. Single-threading does not stop redelivery, and exactly-once end-to-end is not something to rely on."
+    },
+    {
+      "q": "What are real consequences of CQRS with a separate read model? Select all that apply.",
+      "options": [
+        "Reads can be served from a structure shaped for the query, such as one balance row per wallet",
+        "A user may briefly read stale data right after a write (eventual consistency)",
+        "A new read model can be built later by replaying existing events",
+        "Writes become faster because reads and writes never share any data"
+      ],
+      "answer": [0, 1, 2],
+      "explain": "CQRS lets each side be modelled and scaled for its job, at the cost of lag and more moving parts. It does not make writes inherently faster, and the read side still depends on the write side's events."
+    },
+    {
+      "q": "A v1 'Deposited' event was stored with the field 'amt'; v2 renamed it to 'amount' and added 'source'. How should Tradewind handle old history?",
+      "options": [
+        "Run an UPDATE over the whole event table at deploy time",
+        "Use an upcaster that migrates v1 to v2 when events are read, leaving stored events untouched",
+        "Delete v1 events and re-enter them manually",
+        "Make every consumer understand every historical shape forever"
+      ],
+      "answer": [1],
+      "explain": "Events are immutable history, so migrate on read with small chained steps and explicit defaults. Rewriting the log is risky and breaks the audit trail, and spreading version knowledge into every consumer duplicates the problem."
+    },
+    {
+      "q": "Which are advantages of a process manager over pure choreography for 'deposit, trade, settle'? Select all that apply.",
+      "options": [
+        "The flow, its current step and its compensation are visible in one place",
+        "There is no central component that must be made durable",
+        "It is easier to answer 'where is process p1 stuck?'",
+        "Failure of a step can trigger an explicit compensating action"
+      ],
+      "answer": [0, 2, 3],
+      "explain": "A coordinator makes the flow explicit and observable. The trade-off is the opposite of option 1: the process state itself must be durable, and the coordinator becomes something to operate. Choreography avoids that but spreads the flow across services."
+    },
+    {
+      "q": "What problem does the outbox pattern solve?",
+      "options": [
+        "A service must update its database and publish an event, and a crash between the two leaves them inconsistent",
+        "Events arrive at consumers out of order across partitions",
+        "Snapshots grow too large",
+        "Read models cannot be rebuilt"
+      ],
+      "answer": [0],
+      "explain": "Writing to a database and a broker is a dual write with no shared transaction. With an outbox, the event is stored in the same local transaction as the state change and a relay publishes it later, at least once, which is why consumers must be idempotent."
+    },
+    {
+      "q": "A trade settlement step might be retried after a crash. Which design keeps the wallet correct?",
+      "options": [
+        "Settle commands carry a tradeId and the aggregate ignores a tradeId it has already settled",
+        "Never retry, and accept lost settlements",
+        "Retry with a random delay so duplicates are unlikely",
+        "Rely on the broker to never deliver a command twice"
+      ],
+      "answer": [0],
+      "explain": "Idempotency must be built into the handler, using a stable business key. Random delays only make duplicates less frequent, not impossible, and delivery guarantees are at-least-once in practice."
+    }
+  ]
+}

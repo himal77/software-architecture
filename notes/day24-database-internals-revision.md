@@ -1,13 +1,13 @@
-# Day 24 — Database Internals: Revision (new content not yet started)
-**Chapter 5: Database Internals | Date: 2026-10-08**
-**Status: revision quiz in progress (6 of 12 asked). New content for Day 24 starts next session.**
+# Day 24 — Database Internals: Revision + Concurrent Workers
+**Chapter 5: Database Internals | Dates: 2026-10-08 (Q1-Q6), 2026-12-17 (Q7-Q12 + new content)**
+**Status: complete. Revision quiz 12/12 asked; new content (SKIP LOCKED, advisory locks) taught.**
 
 Context: first session after a two-month gap. This session is **learning only** — the trading-platform
 build runs in a separate session. Pace is slow and detailed, no compression of the curriculum.
 
 ---
 
-## Quiz results so far — 5.8/10 average over 6 questions
+## Quiz results — Q1-Q6 (2026-10-08): 5.8/10 average
 
 | Q | Topic | Score |
 |---|---|---|
@@ -18,8 +18,7 @@ build runs in a separate session. Pace is slow and detailed, no compression of t
 | 5 | Other uses of the WAL | 9/10 — PITR + streaming replication correct; CDC missing |
 | 6 | Composite index column order | 5/10 — chose correctly, reasoned from "uniqueness" (wrong) |
 
-Q7 (MVCC: what a reader sees during an uncommitted update, and the name of the opposite problem)
-was asked but not answered. **Ask it first next session.**
+Q7-Q12 were answered on 2026-12-17 — see below.
 
 Observation: several answers were polished one-sentence definitions rather than the requested
 walk-through. The quiz only helps if it shows what can be recalled unaided — rough answers in own
@@ -166,9 +165,141 @@ mixed directions (e.g. `created_at DESC, id ASC`). The column order does the wor
   `SELECT ... FOR UPDATE SKIP LOCKED` (and advisory locks). To be **taught here first** as a
   Chapter 5 topic, then applied in the project session.
 
-## Next session
+---
 
-1. Q7 (MVCC / stale vs dirty), then Q8-Q12 from: optimistic vs pessimistic locking, write skew,
-   deadlock lock ordering, partial indexes, Spring `@Transactional` pitfalls, `synchronous_commit`.
-2. New Day 24 content: concurrent workers on shared data — `FOR UPDATE SKIP LOCKED`, advisory
-   locks, and why they beat naive "read then claim" approaches.
+## Quiz results — Q7-Q12 (2026-12-17): about 1.8/10 average
+
+| Q | Topic | Score |
+|---|---|---|
+| 7 | MVCC: reader during uncommitted update, dirty read | 5/10 — right answer (old value), no mechanism; named the isolation level, not the problem |
+| 8 | Write skew | skipped (0) |
+| 9 | Deadlock + lock ordering | 4/10 — mutual blocking right, thought reads lock, no rule given |
+| 10 | Partial index on outbox | 2/10 — proposed a full (status, time) index; size ratio and query rule unknown |
+| 11 | Spring `@Transactional` pitfalls | skipped (0) |
+| 12 | `synchronous_commit = off` | skipped (0) |
+
+Pattern: knows the *what*, not the *why/mechanism*. Day 22-23 material has not consolidated after the
+gap. For revision, always answer with a reason attached.
+
+## 7. MVCC: what a reader sees (Q7)
+
+Every row version carries `xmin` (creating txid) and `xmax` (deleting/replacing txid, 0 if live).
+UPDATE does not modify in place: it stamps the old version's `xmax` and inserts a new version.
+
+```
+[balance=100 xmin=10 xmax=20]   old version, replaced by txid 20
+[balance=50  xmin=20 xmax=0 ]   new version
+```
+
+Reader B checks versions against its snapshot: txid 20 is uncommitted, so the `xmax=20` stamp is
+ignored (old version visible) and the `xmin=20` version is skipped. B sees 100, no locks, no waiting.
+**Readers don't block writers, writers don't block readers.** Dead versions after commit = bloat -> VACUUM.
+
+The opposite problem is a **dirty read**. READ UNCOMMITTED is the *level* that allows it. Postgres has
+no real READ UNCOMMITTED (it behaves as READ COMMITTED), so dirty reads never happen in Postgres.
+
+## 8. Write skew (Q8)
+
+Two transactions read the same facts and write **different rows**; each is valid alone, together they
+break an invariant (two doctors both go off call -> nobody on call). No row-level conflict, so
+REPEATABLE READ does not catch it (it does catch lost update = same row).
+
+- Stopped by **SERIALIZABLE** (SSI, aborts with `40001`, app must retry).
+- Without raising the level: `SELECT ... FOR UPDATE` on the rows the decision read; materialise the
+  conflict into one shared row; a constraint; an advisory lock.
+
+## 9. Deadlocks and lock ordering (Q9)
+
+Plain `SELECT` takes no row lock in Postgres. Locks come from UPDATE / `FOR UPDATE`, and they are
+exclusive; writers **wait**, they are not denied.
+
+```
+T1 locks A, T2 locks B, T1 wants B (waits), T2 wants A (waits)  -> cycle
+```
+
+Postgres detects it after `deadlock_timeout` (1 s), aborts one txn with `40P01`; app must retry.
+**Rule: acquire locks in one global order (e.g. ascending id).** A cycle needs someone holding a
+higher lock waiting for a lower one; ordering makes that impossible.
+`SELECT ... WHERE id IN (:a,:b) ORDER BY id FOR UPDATE`. Retry stays as the safety net.
+
+## 10. Partial index (Q10)
+
+```sql
+CREATE INDEX idx_outbox_pending ON outbox (id) WHERE status = 'PENDING';
+```
+
+Only matching rows get entries: 50M rows / 5k pending = ~10,000x fewer entries. Stays in RAM, cheaper
+writes (a row leaves the index when it becomes SENT), less bloat. The query must repeat the predicate
+(`status = 'PENDING'` as a literal). Gotcha: a bound parameter in a generic prepared plan may not match
+the partial index, so use the literal in a native query.
+
+## 11. Spring `@Transactional` pitfalls (Q11)
+
+1. **Self-invocation** skips the proxy -> no transaction (move to another bean / TransactionTemplate).
+2. **Checked exceptions commit** by default; only unchecked roll back (`rollbackFor`; swallowed
+   exceptions never reach Spring).
+3. **Never hold a transaction across a network call**: pins a connection and row locks for the whole
+   round trip, drains the pool, and an HTTP call can't be rolled back. Use the outbox pattern.
+
+## 12. `synchronous_commit = off` (Q12)
+
+ACK is sent once the commit record is in the WAL buffer, **without waiting for fsync**; the WAL writer
+flushes every ~200 ms. Keeps consistency, atomicity and commit ordering; gives up **durability** for
+the last ~0.2-0.6 s of acknowledged commits. Not `fsync = off` (that can corrupt the database).
+Fine for clicks/logs/metrics; never for wallet or trade writes. Settable per transaction
+(`SET LOCAL synchronous_commit = off`).
+
+---
+
+## NEW CONTENT: concurrent workers on shared data
+
+Problem: several replicas run the same recovery job over the same table; each row must be processed by
+exactly one worker, without workers waiting on each other.
+
+| Approach | Result |
+|---|---|
+| Read then claim (SELECT, then UPDATE) | Race: two workers read the same ids. Broken |
+| `SELECT ... FOR UPDATE` | Correct but workers serialise; 3 pods = 1 worker |
+| `FOR UPDATE SKIP LOCKED` | Locked rows skipped, each worker gets a disjoint batch. Standard answer |
+
+```sql
+SELECT id FROM trade WHERE status = 'STUCK' ORDER BY id LIMIT 10 FOR UPDATE SKIP LOCKED;
+```
+
+Notes: the lock lives until COMMIT; a crashed worker's connection drops, its transaction rolls back
+atomically (no partial update) and the rows become visible again. Detecting a dead connection is not
+instant if the network is cut (TCP keepalive, `idle_in_transaction_session_timeout`). Rollback covers
+the DB only: an external call already made will be retried, so recovery needs an **idempotency key**.
+Keep the claim transaction short; do slow work outside it. SKIP LOCKED gives an intentionally
+incomplete view (fine for queues, wrong for reports) and no strict cross-worker ordering.
+
+**Advisory locks:** application-defined locks on an arbitrary number, not tied to any row; advisory
+because every participant must choose to check them. Use when only ONE worker may do a task and there
+is no row to lock.
+
+- `pg_try_advisory_xact_lock(key)` returns true/false immediately, auto-released at commit/rollback.
+  Prefer it over session-level `pg_advisory_lock` (**connection-pool trap**: the unlock may go out on
+  a different connection).
+- Limits: keys are shared database-wide; not preserved across failover; no lease/timeout, a hung
+  holder keeps the lock (use `statement_timeout`, `lock_timeout`).
+
+| | SKIP LOCKED | Advisory lock |
+|---|---|---|
+| Locks | existing rows | arbitrary number |
+| Use | divide a pool of items among workers | one worker for one task |
+
+**Once vs one-at-a-time:** an advisory lock prevents overlap, not repetition. "Run once per day" needs
+durable state: `INSERT INTO report_run(report_date) ... ON CONFLICT DO NOTHING`; the unique constraint
+is the real guarantee. Prefer a constraint that makes the wrong thing impossible over a lock that makes
+it unlikely. On K8s, a CronJob with `concurrencyPolicy: Forbid` is often cleaner.
+
+Check questions: crash of the lock holder 8/10 (said "partial update", which is wrong); Task A =
+SKIP LOCKED, Task B = advisory lock 6/10 (right choices, no reasons, missed the "once" catch).
+
+---
+
+## Follow-ups for tomorrow's revision
+
+- Write skew, partial index, Spring pitfalls, `synchronous_commit`: re-ask and demand a reason.
+- MVCC `xmin`/`xmax` walk-through; dirty read vs READ UNCOMMITTED.
+- Chapter 5 remaining: Days 25-28 (topics not yet planned in notes).

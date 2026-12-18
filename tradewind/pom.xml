@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>com.tradewind</groupId>
+  <artifactId>tradewind-parent</artifactId>
+  <version>1.0.0</version>
+  <packaging>pom</packaging>
+  <name>Tradewind (book companion platform)</name>
+
+  <!-- One module per book chapter. Every module is a plain library that can be built
+       and tested on its own:   mvn -pl ch01-architects-mindset test
+       Chapter modules do NOT depend on each other, except the final capstone module. -->
+  <modules>
+    <module>ch01-architects-mindset</module>
+    <module>ch02-distributed-systems</module>
+    <module>ch03-networking-resilience</module>
+    <module>ch04-api-design</module>
+    <module>ch05-database-internals</module>
+    <module>ch06-caching</module>
+    <module>ch07-streaming-pipelines</module>
+    <module>ch08-scaling-strategies</module>
+    <module>ch09-partitioning-sharding</module>
+    <module>ch10-advanced-patterns</module>
+    <module>ch11-fault-tolerance</module>
+    <module>ch12-observability</module>
+    <module>ch13-infrastructure</module>
+    <module>ch14-security</module>
+    <module>ch15-classic-designs</module>
+    <module>ch16-architecture-defense</module>
+  </modules>
+
+  <properties>
+    <maven.compiler.release>21</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <junit.version>5.11.4</junit.version>
+    <assertj.version>3.26.3</assertj.version>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>org.junit</groupId>
+        <artifactId>junit-bom</artifactId>
+        <version>${junit.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>org.assertj</groupId>
+        <artifactId>assertj-core</artifactId>
+        <version>${assertj.version}</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <!-- Inherited by every chapter module -->
+  <dependencies>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-surefire-plugin</artifactId>
+          <version>3.5.2</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-compiler-plugin</artifactId>
+          <version>3.13.0</version>
+        </plugin>
+      </plugins>
+    </pluginManagement>
+  </build>
+</project>
