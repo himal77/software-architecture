@@ -33,7 +33,7 @@ final class TradewindDirs {
     private static boolean isParent(Path dir) {
         Path pom = dir.resolve("pom.xml");
         try {
-            return Files.isRegularFile(pom) && Files.readString(pom).contains("<artifactId>tradewind-parent</artifactId>");
+            return Files.isRegularFile(pom) && Files.readString(pom).contains("<packaging>pom</packaging>");
         } catch (IOException e) {
             return false;
         }

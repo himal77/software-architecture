@@ -54,7 +54,8 @@
 | 22 | Ch.5: Database Internals | [day22-indexing-query-planner.md](notes/day22-indexing-query-planner.md) | ✅ Done |
 | 23 | Ch.5: Database Internals | [day23-transactions-isolation-locking.md](notes/day23-transactions-isolation-locking.md) | ✅ Done |
 | 24 | Ch.5: Database Internals | [day24-database-internals-revision.md](notes/day24-database-internals-revision.md) | ✅ Done |
-| 25–28 | Ch.5: Database Internals | — | ⬜ |
+| 25 | Ch.5: Database Internals | [day25-read-replicas-replication.md](notes/day25-read-replicas-replication.md) | ✅ Done |
+| 26–28 | Ch.5: Database Internals | — | ⬜ |
 | 29–33 | Ch.6: Caching | — | ⬜ |
 | 34–40 | Ch.7: Data Pipelines & Streaming | — | ⬜ |
 
@@ -158,6 +159,7 @@
 | Write Skew | Day 23 | [write-skew.md](concepts/write-skew.md) |
 | Spring Transaction Pitfalls | Day 23 | [spring-transaction-pitfalls.md](concepts/spring-transaction-pitfalls.md) |
 | Concurrent Workers (SKIP LOCKED, advisory locks) | Day 24 | [concurrent-workers.md](concepts/concurrent-workers.md) |
+| Read Replicas and Replication Lag | Day 25 | [read-replicas-and-lag.md](concepts/read-replicas-and-lag.md) |
 
 ---
 

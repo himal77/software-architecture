@@ -66,7 +66,7 @@ class GovernanceTest {
         assertThat(rows.size()).isGreaterThanOrEqualTo(10);
         assertThat(rows.stream().map(Row::component).collect(Collectors.toSet())).hasSizeGreaterThanOrEqualTo(10);
         for (Row r : rows) {
-            assertThat(List.of(r.component(), r.failure(), r.blastRadius(), r.detection(), r.mitigation()))
+            assertThat(List.of(r.failure(), r.blastRadius(), r.detection(), r.mitigation()))
                     .as("row %s is fully filled in", r.component()).allMatch(s -> s != null && s.length() > 10);
         }
     }

@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Push (WebSocket) vs Polling: live price demo</title>
+<style>
+  body{font:16px/1.5 system-ui,sans-serif;margin:0;padding:24px;background:#f6f7f9;color:#1c1f23}
+  h1{margin:0 0 4px;font-size:22px}
+  p.sub{margin:0 0 16px;color:#5b6470}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px}
+  .card{background:#fff;border:1px solid #dfe3e8;border-radius:10px;padding:16px}
+  .card h2{margin:0 0 8px;font-size:17px}
+  .price{font:700 40px/1.1 Consolas,monospace;margin:8px 0}
+  .badge{display:inline-block;padding:2px 10px;border-radius:12px;font-size:13px;font-weight:600;background:#e5e7eb}
+  .ok{background:#d1fae5;color:#065f46}.bad{background:#fee2e2;color:#991b1b}.wait{background:#fef3c7;color:#92400e}
+  .stats{display:flex;gap:18px;flex-wrap:wrap;margin:8px 0;font-size:14px;color:#374151}
+  .stats b{font-size:18px;color:#111}
+  pre{margin:8px 0 0;height:190px;overflow:auto;background:#0f172a;color:#cbd5e1;padding:10px;border-radius:8px;font:12px/1.5 Consolas,monospace}
+  .controls{margin:0 0 16px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+  label{cursor:pointer}
+  .flashUp{animation:up .4s}.flashDown{animation:down .4s}
+  @keyframes up{from{color:#059669}to{color:inherit}}
+  @keyframes down{from{color:#dc2626}to{color:inherit}}
+  .note{font-size:13px;color:#5b6470;margin-top:16px}
+</style>
+</head>
+<body>
+<h1>Push vs polling: live BTC price</h1>
+<p class="sub">Left: the server <b>pushes</b> every trade over one WebSocket. Right: the browser <b>asks</b> once per second.</p>
+
+<div class="controls">
+  <label><input type="checkbox" id="sim"> Simulated data (use this if the real feed is blocked on your network)</label>
+  <button id="restart">Restart</button>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <h2>WebSocket (push)</h2>
+    <span id="wsStatus" class="badge wait">starting...</span>
+    <div class="price" id="wsPrice">--</div>
+    <div class="stats">
+      <div>Updates received<br><b id="wsCount">0</b></div>
+      <div>Updates / second<br><b id="wsRate">0</b></div>
+      <div>Age of price<br><b id="wsAge">-</b></div>
+    </div>
+    <pre id="wsLog"></pre>
+    <div style="margin-top:10px;font-weight:600">Last frame received (raw JSON, pretty-printed)</div>
+    <pre id="wsRaw" style="height:150px"></pre>
+  </div>
+
+  <div class="card">
+    <h2>Polling (request / response, every 1 s)</h2>
+    <span id="pollStatus" class="badge wait">starting...</span>
+    <div class="price" id="pollPrice">--</div>
+    <div class="stats">
+      <div>Requests sent<br><b id="pollCount">0</b></div>
+      <div>Last round trip<br><b id="pollRtt">-</b></div>
+      <div>Age of price<br><b id="pollAge">-</b></div>
+    </div>
+    <pre id="pollLog"></pre>
+  </div>
+</div>
+
+<p class="note">
+  How to read it: with polling you only see the price as it was at the last request, so the "age of price" climbs
+  up to a second and many updates are never seen. With push the age stays near zero and every update arrives.
+  Open DevTools (F12) &rarr; Network &rarr; filter <b>WS</b> and click the connection: Headers shows
+  <code>101 Switching Protocols</code>, Messages shows each frame. Real mode uses Binance's public market-data
+  endpoints; if they are blocked or have changed, tick "Simulated data".
+</p>
+
+<script>
+const $ = id => document.getElementById(id);
+const WS_URL   = 'wss://stream.binance.com:9443/ws/btcusdt@trade';
+const REST_URL = 'https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT';
+
+let ws, wsTimer, pollTimer, rateTimer, simTimer, reconnectDelay = 1000, runId = 0;
+let wsCount = 0, wsLastSecondCount = 0, wsLastTick = 0, wsLastPrice = null;
+let pollCount = 0, pollLastTick = 0, pollLastPrice = null;
+let simPrice = 60000, simLatest = {price: simPrice, at: Date.now()};
+
+function log(el, text) {
+  const pre = $(el);
+  pre.textContent += text + '\n';
+  const lines = pre.textContent.split('\n');
+  if (lines.length > 200) pre.textContent = lines.slice(-100).join('\n');
+  pre.scrollTop = pre.scrollHeight;
+}
+function badge(id, cls, text) { const b = $(id); b.className = 'badge ' + cls; b.textContent = text; }
+function show(id, price, prev) {
+  const el = $(id);
+  el.textContent = Number(price).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  if (prev != null && price !== prev) {
+    el.classList.remove('flashUp', 'flashDown'); void el.offsetWidth;
+    el.classList.add(price > prev ? 'flashUp' : 'flashDown');
+  }
+}
+
+/* ---------- simulated source: a random walk that "trades" 2-6 times per second ---------- */
+function startSimulation(id) {
+  (function tick() {
+    if (id !== runId) return;
+    simPrice = Math.max(1, simPrice + (Math.random() - 0.5) * 20);
+    simLatest = {price: Number(simPrice.toFixed(2)), at: Date.now()};
+    if (ws && ws.simOnMessage) ws.simOnMessage(simLatest);
+    simTimer = setTimeout(tick, 150 + Math.random() * 350);
+  })();
+}
+
+/* ---------- WebSocket panel (push) ---------- */
+function connectWs(id, simulated) {
+  if (simulated) {
+    ws = {simOnMessage: onTick, close() {}};
+    badge('wsStatus', 'ok', 'connected (simulated)');
+    return;
+  }
+  badge('wsStatus', 'wait', 'connecting...');
+  ws = new WebSocket(WS_URL);
+  ws.onopen = () => {
+    reconnectDelay = 1000;
+    badge('wsStatus', 'ok', 'connected');
+    log('wsLog', '[open] ' + WS_URL);
+  };
+  ws.onmessage = e => {
+    const t = JSON.parse(e.data);                 // {e:'trade', s:'BTCUSDT', p:'61234.50', q:'0.01', T:1700000000000}
+    onTick({price: Number(t.p), at: t.T}, t);     // second argument: the raw frame, shown as JSON
+  };
+  ws.onerror = () => log('wsLog', '[error] connection problem (blocked network? try Simulated data)');
+  ws.onclose = () => {
+    if (id !== runId) return;
+    badge('wsStatus', 'bad', 'closed, retrying in ' + Math.round(reconnectDelay / 1000) + 's');
+    log('wsLog', '[close] reconnecting with backoff: ' + reconnectDelay + ' ms');
+    wsTimer = setTimeout(() => connectWs(id, false), reconnectDelay);
+    reconnectDelay = Math.min(reconnectDelay * 2, 15000);       // exponential backoff, capped
+  };
+}
+function onTick(t, raw) {
+  // in simulated mode there is no real frame, so build one shaped like Binance's trade message
+  raw = raw || {e: 'trade', s: 'BTCUSDT (simulated)', p: String(t.price), q: '0.01', T: t.at};
+  $('wsRaw').textContent = JSON.stringify(raw, null, 2);
+  wsCount++; wsLastSecondCount++;
+  show('wsPrice', t.price, wsLastPrice);
+  wsLastPrice = t.price;
+  wsLastTick = Date.now();
+  $('wsCount').textContent = wsCount;
+  log('wsLog', new Date().toLocaleTimeString() + '  price=' + t.price);
+}
+
+/* ---------- polling panel (request / response) ---------- */
+async function poll(id, simulated) {
+  const started = performance.now();
+  pollCount++; $('pollCount').textContent = pollCount;
+  try {
+    let price;
+    if (simulated) {
+      await new Promise(r => setTimeout(r, 40 + Math.random() * 60));   // fake network latency
+      price = simLatest.price;
+    } else {
+      const res = await fetch(REST_URL, {cache: 'no-store'});
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      price = Number((await res.json()).price);
+    }
+    if (id !== runId) return;
+    const rtt = Math.round(performance.now() - started);
+    badge('pollStatus', 'ok', 'polling');
+    show('pollPrice', price, pollLastPrice);
+    pollLastPrice = price; pollLastTick = Date.now();
+    $('pollRtt').textContent = rtt + ' ms';
+    log('pollLog', new Date().toLocaleTimeString() + '  GET -> price=' + price + '  (' + rtt + ' ms)');
+  } catch (err) {
+    if (id !== runId) return;
+    badge('pollStatus', 'bad', 'error');
+    log('pollLog', '[error] ' + err.message + ' (blocked network? try Simulated data)');
+  }
+}
+
+/* ---------- start / restart ---------- */
+function start() {
+  runId++;
+  const id = runId, simulated = $('sim').checked;
+  clearTimeout(wsTimer); clearTimeout(simTimer); clearInterval(pollTimer); clearInterval(rateTimer);
+  if (ws && ws.close) { try { ws.onclose = null; ws.close(); } catch (e) {} }
+  wsCount = wsLastSecondCount = pollCount = 0; wsLastPrice = pollLastPrice = null;
+  wsLastTick = pollLastTick = 0; reconnectDelay = 1000;
+  ['wsLog', 'pollLog', 'wsRaw'].forEach(i => $(i).textContent = '');
+  ['wsPrice', 'pollPrice'].forEach(i => $(i).textContent = '--');
+  ['wsCount', 'pollCount'].forEach(i => $(i).textContent = '0');
+  $('wsRate').textContent = '0';
+
+  if (simulated) startSimulation(id);
+  connectWs(id, simulated);
+  poll(id, simulated);
+  pollTimer = setInterval(() => poll(id, simulated), 1000);
+
+  rateTimer = setInterval(() => {
+    $('wsRate').textContent = wsLastSecondCount; wsLastSecondCount = 0;
+    $('wsAge').textContent   = wsLastTick   ? (Date.now() - wsLastTick)   + ' ms' : '-';
+    $('pollAge').textContent = pollLastTick ? (Date.now() - pollLastTick) + ' ms' : '-';
+  }, 100);
+}
+$('restart').onclick = start;
+$('sim').onchange = start;
+start();
+</script>
+</body>
+</html>

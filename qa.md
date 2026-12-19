@@ -1146,3 +1146,25 @@ Correct answer: User writes profile → read routes to follower → follower not
 Your answer: Use idempotency key. Generate key, verify if processed, if yes return old result.
 
 Correct answer: Correct. 3 steps: (1) Client generates UUID before sending; (2) Server checks Redis for key; (3) If exists → return cached result, if not → execute + store result in Redis with 24h TTL. Score: 100%.
+
+---
+
+## Day 25 Revision — Covering Days 1–24 (12 questions, one at a time, average 3.25/10)
+
+Protocol: answer, judge, clarify with code, doubts check, then the next question. Full corrections are in
+`notes/day25-read-replicas-replication.md`.
+
+| Q | Topic | Score | Correct answer in one line |
+|---|---|---|---|
+| 1 | Write skew | 3 | Two transactions read the same facts and write different rows. Fix: lock the rows read (`FOR UPDATE`), SERIALIZABLE + retry on 40001, or a shared row/constraint |
+| 2 | Deadlock | 6 | Wait cycle; Postgres aborts one after `deadlock_timeout` with 40P01. Prevent by locking in one global order (`ORDER BY id FOR UPDATE`) |
+| 3 | Partial index | 4 | `CREATE INDEX ... ON outbox (id) WHERE status='PENDING'`; ~10,000x fewer entries at 50M/5k; query must imply the predicate |
+| 4 | `@Transactional` | 6 | Self-call bypasses the proxy; checked exceptions commit; no network call inside a transaction (use outbox) |
+| 5 | `synchronous_commit = off` | 4 | Ack before WAL fsync; keeps atomicity and consistency, loses durability of the last ~3x `wal_writer_delay` |
+| 6 | Resilience stack | 5 | Bulkhead > Breaker > Retry > Timeout (per attempt); Resilience4j default order differs and trips the breaker sooner |
+| 7 | Saga / 2PC / outbox | 0 | Saga with compensations beats 2PC for HTTP services; outbox fixes the DB + broker dual write; consumers must be idempotent |
+| 8 | Push vs polling | 4 | Kafka stays internal; a push gateway fans out over WebSocket/SSE; polling 200k users = 200k req/s |
+| 9 | MVCC | 0 | Row versions with xmin/xmax; snapshots decide visibility; VACUUM removes dead versions |
+| 10 | Consistent hashing | 0 | `% N` moves N/(N+1) of keys; a ring moves ~1/(N+1); vnodes even the load; a hot key needs splitting |
+| 11 | Pagination | 4 | Offset reads and discards rows and shifts under change; keyset `(created_at, id) < (?, ?)` with an opaque cursor |
+| 12 | B-tree vs LSM | 3 | LSM defers sorting; B-tree fan-out ~300 gives 4 levels at 1B rows; DELETE writes a tombstone that slows reads |

@@ -1,0 +1,115 @@
+{
+  "title": "Chapter 16 Quiz — Architecture Defense",
+  "questions": [
+    {
+      "q": "A reviewer asks: 'Why not put Kafka on the order path?' Tradewind peaks at about 37 order writes per second. Which answer defends the decision best?",
+      "options": [
+        "Kafka is too complex for our team in general",
+        "37 writes/s is far below one Postgres primary's capacity, and the transactional outbox already gives reliable events; revisit when several independent consumers need the stream or outbox lag breaches its SLO",
+        "Kafka cannot guarantee ordering",
+        "Our competitors do not use Kafka"
+      ],
+      "answer": [1],
+      "explain": "A defence uses numbers, names what you already have instead, and states the trigger that would change the decision. 'Too complex' and 'competitors' are opinions; Kafka does guarantee ordering within a partition."
+    },
+    {
+      "q": "Which are properties of a good ADR? Select all that apply.",
+      "options": [
+        "It names the alternatives that were rejected and why each lost",
+        "It lists at least one real downside of the chosen option",
+        "It states a concrete trigger for revisiting the decision",
+        "It is rewritten whenever the decision changes, erasing the old version"
+      ],
+      "answer": [0, 1, 2],
+      "explain": "Rejected alternatives, honest downsides and a revisit trigger make a decision defensible and reversible. ADRs are append-only: a changed decision becomes a new ADR that supersedes the old one, so the history of reasoning is kept."
+    },
+    {
+      "q": "A client's request to place an order times out. It retries with the same Idempotency-Key and the same body. What must the platform do?",
+      "options": [
+        "Process it again, since the first result is unknown",
+        "Reject it with a conflict error",
+        "Return the original result without calling the matching engine again",
+        "Return an empty 200 so the client stops retrying"
+      ],
+      "answer": [2],
+      "explain": "The key makes the retry safe: same key and same payload replays the first result. A conflict error is for the same key with a DIFFERENT payload. Processing it again would double fill."
+    },
+    {
+      "q": "The matching engine is failing. After three failed requests the circuit breaker opens. What should the fourth request do? Select all that apply.",
+      "options": [
+        "Fail fast with a clear degraded error",
+        "Not call the engine at all while the breaker is open",
+        "Wait for the full request deadline in case the engine recovers",
+        "Be retried by the facade in a tight loop to find a healthy moment"
+      ],
+      "answer": [0, 1],
+      "explain": "An open breaker exists to shed load from a struggling dependency and to answer quickly. Waiting or tight-loop retries pile threads onto the failing component and turn a brownout into an outage."
+    },
+    {
+      "q": "A forged token with header alg=none arrives at the submit endpoint. Where must it be rejected, and why?",
+      "options": [
+        "In the matching engine, because that is where orders are validated",
+        "At authentication, before authorization, idempotency or any store is touched",
+        "After the idempotency lookup so valid replays are still served",
+        "It need not be rejected if the payload scopes look valid"
+      ],
+      "answer": [1],
+      "explain": "Unauthenticated input must not cause side effects. Algorithm pinning rejects alg=none at the first step, so the idempotency store, order store and engine see nothing. Claims in an unverified token are attacker-controlled text."
+    },
+    {
+      "q": "User B calls cancel on user A's order id, and B's token has the orders:write scope. Which statements are true? Select all that apply.",
+      "options": [
+        "The scope check passes but the ownership check must still deny it",
+        "Having the write scope is enough, because scopes describe what the user may do",
+        "This is an insecure direct object reference if only the scope is checked",
+        "The check can be done once at the API gateway and skipped in the service"
+      ],
+      "answer": [0, 2],
+      "explain": "Scope says what KIND of action a token may perform; ownership says on WHICH object. Skipping ownership is IDOR, the most common authorization bug. Object-level checks belong next to the data, not only at the edge."
+    },
+    {
+      "q": "A teammate says: 'We should split the platform into microservices now, it is the modern way.' Which response is the strongest trade-off argument?",
+      "options": [
+        "Agree: microservices always scale better",
+        "Refuse: monoliths are always better",
+        "The boundaries are already one-directional modules with a gateway seam; splitting now adds a network hop, partial failures and N deployables for one team, so wait until teams block each other's releases or a component needs a different scaling profile",
+        "Split only the database"
+      ],
+      "answer": [2],
+      "explain": "The answer is conditional and quantified, not ideological. Modular boundaries and fitness functions keep extraction cheap later, so deferring costs little, while premature splitting costs operational complexity immediately."
+    },
+    {
+      "q": "Traffic grows 100x. Reads peak at about 740k/s and writes at about 3,700/s. What do you expect to break FIRST, and what do you do?",
+      "options": [
+        "The matching engine core, so add threads per symbol",
+        "Read load on the database, so rely on the quote cache and replicas and watch the hit ratio",
+        "The JWT verification, so switch to opaque tokens",
+        "Nothing, since the architecture scales linearly"
+      ],
+      "answer": [1],
+      "explain": "Reads dominate by about 200 to 1 and cannot all hit the primary: even at a 99% cache hit rate the origin still sees about 7.4k/s. The primary's write ceiling comes next (shard by account). The engine is single-threaded by design (add symbols, not threads) and HMAC verification is microseconds."
+    },
+    {
+      "q": "Which rules are good candidates for architecture fitness functions? Select all that apply.",
+      "options": [
+        "Chapter modules must not depend on each other, except the capstone",
+        "Domain packages must not depend on the capstone package",
+        "The code should feel clean and be easy to understand",
+        "No public facade method may return a chapter-internal type"
+      ],
+      "answer": [0, 1, 3],
+      "explain": "Fitness functions encode rules that are mechanically checkable: dependency direction, forbidden dependencies, API shape. 'Feels clean' is a judgement that a build cannot decide."
+    },
+    {
+      "q": "The facade records an accepted order before calling the engine. The engine then fails and the request returns DEGRADED. Which is the honest assessment?",
+      "options": [
+        "This is perfectly safe; accepted orders never need follow-up",
+        "It is a deliberate trade-off: acceptance is durable, but unmatched accepted orders need a recovery sweep and a failure-mode row, and the same Idempotency-Key lets the client retry safely",
+        "It is a bug because orders must never be stored before matching",
+        "It proves the circuit breaker is misconfigured"
+      ],
+      "answer": [1],
+      "explain": "Accept-then-match avoids losing an order the client was told about, but leaves a gap that must be named, monitored and swept. Defending a design includes listing the flaws you chose to live with. The retry is safe because the order id derives from the idempotency key."
+    }
+  ]
+}
